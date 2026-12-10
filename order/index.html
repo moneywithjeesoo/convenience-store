@@ -44,33 +44,47 @@ h2{font-size:17px;margin:18px 0 8px}
 .trip h2{margin-top:0}
 .rcpt{display:inline-block;margin:8px 8px 0 0;text-align:center;color:var(--main);font-size:14px}
 .rcpt img{display:block;width:92px;height:120px;object-fit:cover}
+body{font-size:19px}
+main{padding-bottom:110px}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;background:var(--card);border-top:2px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.nav>*{flex:1;margin:0;padding:14px 4px;border:0;border-radius:0;background:transparent;color:var(--sub);font:700 18px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+.nav>.on{color:var(--bg);background:var(--main)}
 [hidden]{display:none!important}
+h1{font-size:30px;margin:0 0 4px}
+.pair{display:flex;gap:10px}.pair>*{flex:1;padding:22px 6px}
+.pair span{display:block;font-size:40px;line-height:1.2}
+.chk{background:var(--bg);border-radius:10px;padding:8px 10px;font-size:20px}
+.chk input{width:36px;height:36px}
+#msg{position:sticky;top:0;z-index:4;background:var(--bg);margin:0;min-height:28px;color:var(--main);font-weight:700}
 </style>
 </head>
 <body>
 <main>
-<h1>발주 사진 목록</h1>
-<p><a href="../books/" style="color:var(--main)">📒 가게 장부 열기</a></p>
-<p>떨어진 상품을 찍기만 하세요. 이름은 안 써도 돼요. (시험용)</p>
-<button class="big" id="shoot">📷 떨어진 것 찍기</button>
-<label class="big plain" id="fallback" hidden>사진 고르기<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
-<button class="big plain" id="addname">✏️ 사진 없이 적기</button>
 <p id="msg" role="status"></p>
+<section id="buy">
+<h1 id="count_left">살 것 없음</h1>
+<div class="pair">
+<button class="big" id="shoot"><span>📷</span>사진 찍기</button>
+<button class="big plain" id="addname"><span>✏️</span>글로 적기</button>
+</div>
+<label class="big plain" id="fallback" hidden>사진 고르기<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
 <ul id="list"></ul>
-<p id="empty">아직 목록이 비어 있어요.</p>
+<p id="empty">떨어진 것을 찍거나 적어 주세요.</p>
 <div id="actions" hidden>
-<button class="big plain" id="copy">목록 글자로 복사</button>
-<button class="big plain" id="clear">산 것만 지우기</button>
+<button class="big" id="clear">✅ 산 것 정리하기</button>
+<button class="big plain" id="copy">📋 살 것 복사</button>
 <textarea id="out" rows="6" readonly hidden></textarea>
 </div>
-<button class="big plain" id="vendor">🚚 업체 납품 영수증 남기기</button>
-<button class="big plain" id="histbtn">📁 지난 기록</button>
+</section>
 <section id="hist" hidden>
-<button class="big" id="csv">파일로 저장 (엑셀용)</button>
+<h1>지난 기록</h1>
+<button class="big plain" id="vendor">🚚 업체 납품 영수증</button>
 <ul id="histlist"></ul>
 <input id="rfile" type="file" accept="image/*" hidden>
+<button class="big plain" id="csv">파일로 저장 (엑셀용)</button>
 </section>
 </main>
+<nav class="nav"><button id="buytab" class="on">🛒 살 것</button><button id="histbtn">📁 기록</button><a href="../books/">📒 장부</a></nav>
 <div id="cam" hidden>
 <video id="video" playsinline autoplay muted></video>
 <div class="bar"><button id="close">끝</button><button id="snap" aria-label="찍기"></button><button id="flip">🔄 전환</button></div>
@@ -110,6 +124,8 @@ function render(){
     ul.append(li);
   });
   $('empty').hidden=items.length>0;
+  const left=items.filter(it=>!it.done).length;
+  $('count_left').textContent=left?'살 것 '+left+'개':items.length?'다 샀어요 🎉':'살 것 없음';
   $('actions').hidden=items.length===0;
   $('out').hidden=true;
 }
@@ -267,7 +283,6 @@ $('rfile').onchange=e=>{
   img.src=url;
 };
 function renderHist(){
-  $('histbtn').textContent='📁 지난 기록 ('+history_.length+')';
   const ul=$('histlist');ul.textContent='';
   $('csv').hidden=!history_.length;
   let last='';
@@ -276,7 +291,7 @@ function renderHist(){
     if(h.vendor)return;
     const li=el('li'),info=el('div',{className:'info'});
     info.append(el('strong',{textContent:(h.name||'(이름 없음)')+' · '+h.qty+'개'}));
-    const again=el('button',{className:'s',textContent:'다시 담기',onclick:()=>{items.unshift({img:h.img,name:h.name,qty:h.qty});save();render();say('목록에 다시 담았어요.');scrollTo(0,0)}});
+    const again=el('button',{className:'s',textContent:'다시 담기',onclick:()=>{items.unshift({img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요.')}});
     const row=el('div',{className:'row'});row.append(again);info.append(row);
     li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
     ul.append(li);
@@ -287,9 +302,12 @@ $('vendor').onclick=()=>{
   history_.unshift({vendor:true,at:Date.now(),name:'',qty:'',img:''});
   if(!saveHist()){history_.shift();say('저장 공간이 부족해요.');return}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
-  $('hist').hidden=false;renderHist();$('histlist').scrollIntoView({behavior:'smooth'});
+  show(true);renderHist();$('histlist').scrollIntoView({behavior:'smooth'});
 };
-$('histbtn').onclick=()=>{$('hist').hidden=!$('hist').hidden};
+function show(h){$('hist').hidden=!h;$('buy').hidden=h;$('histbtn').className=h?'on':'';$('buytab').className=h?'':'on';say('');scrollTo(0,0)}
+$('histbtn').onclick=()=>show(true);
+$('buytab').onclick=()=>show(false);
+if(location.hash==='#hist')show(true);
 $('csv').onclick=()=>{
   const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
   const p2=n=>String(n).padStart(2,'0');
@@ -303,7 +321,7 @@ $('csv').onclick=()=>{
 };
 let armed=false,moving=false;
 $('clear').onclick=async()=>{
-  const label='산 것만 지우기';
+  const label='✅ 산 것 정리하기';
   if(moving)return;
   if(!items.some(it=>it.done)){say('먼저 산 것을 체크해 주세요.');return}
   if(!armed){armed=true;$('clear').textContent='기록으로 옮길까요? 한 번 더 누르세요';setTimeout(()=>{armed=false;$('clear').textContent=label},4000);return}

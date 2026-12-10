@@ -26,15 +26,25 @@ button.main{background:var(--main);color:var(--bg)}
 #msg{position:sticky;top:0;background:var(--bg);text-align:center;min-height:26px}
 .tx img{width:72px;height:96px;object-fit:cover;border-radius:8px;margin:6px 6px 0 0}
 .tx button{padding:8px;font-size:15px}
+body{font-size:19px}
+main{padding-bottom:110px}
+.nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;background:var(--card);border-top:2px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+.nav>*{flex:1;margin:0;padding:14px 4px;border:0;border-radius:0;background:transparent;color:var(--sub);font:700 18px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+.nav>.on{color:var(--bg);background:var(--main)}
 [hidden]{display:none!important}
+.tiles{display:flex;gap:6px;margin-top:8px}
+.tiles>div{flex:1;min-width:0;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 4px;text-align:center;font-size:15px}
+.tiles b{display:block;font-size:19px;overflow-wrap:anywhere}
 </style>
 </head>
 <body>
 <main>
 <h1>가게 장부</h1>
-<p class="small"><a href="../order/">← 발주 목록</a> · 시험용. 기록은 이 폰에만 저장돼요.</p>
+<p class="small">시험용. 기록은 이 폰에만 저장돼요.</p>
 <p id="msg" role="status"></p>
 
+<div class="tiles"><div>들어온 돈<b id="t_in"></b></div><div>나간 돈<b id="t_out" class="neg"></b></div><div>남은 돈<b id="t_net"></b></div></div>
+<div class="two"><button type="button" class="main" id="newout">➖ 지출 적기</button><button type="button" id="newin">➕ 매출 적기</button></div>
 <form id="form" class="card">
 <div class="two">
 <select id="type" aria-label="종류"><option value="out">지출</option><option value="in">매출·수입</option></select>
@@ -66,6 +76,7 @@ button.main{background:var(--main);color:var(--bg)}
 <label class="btn">백업 불러오기<input id="restore" type="file" accept=".json,application/json" hidden></label>
 <p class="small">은행 연결, 급여 계산, 세금 계산, 복식부기는 없어요. 세금 신고는 회계사와 확인하세요. 종이 영수증은 보관하세요.</p>
 </main>
+<nav class="nav"><a href="../order/">🛒 살 것</a><a href="../order/#hist">📁 기록</a><a class="on" href="./">📒 장부</a></nav>
 <script>
 const CATS={out:['상품 매입','임대료','전기·수도·통신','급여','소모품','수리·유지','카드·은행 수수료','보험','세금·면허','기타 지출'],in:['상품 판매','기타 수입']};
 const KEY='store-books-v1',$=id=>document.getElementById(id);
@@ -117,6 +128,9 @@ function render(){
   }
   const net=sum(list.filter(t=>t.type==='in'))-sum(list.filter(t=>t.type==='out'));
   line('남은 돈 (수입 − 지출)',money(net),'total'+(net<0?' neg':''));
+  $('t_in').textContent=money(sum(list.filter(t=>t.type==='in')));
+  $('t_out').textContent=money(sum(list.filter(t=>t.type==='out')));
+  $('t_net').textContent=money(net);
   const wrap=$('list');wrap.textContent='';
   if(!list.length)wrap.append(el('p',{className:'small',textContent:'이 달 기록이 없어요.'}));
   list.forEach(t=>{
@@ -139,6 +153,7 @@ function render(){
   });
 }
 $('month').onchange=render;
+for(const [id,type] of [['newout','out'],['newin','in']])$(id).onclick=()=>{resetForm();$('type').value=type;fillCats();$('form').scrollIntoView({behavior:'smooth'});$('amount').focus({preventScroll:true})};
 
 $('import').onclick=async()=>{
   let hist=[];
