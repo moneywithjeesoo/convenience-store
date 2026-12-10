@@ -62,6 +62,7 @@ h2{font-size:17px;margin:18px 0 8px}
 <button class="big plain" id="clear">산 것만 지우기</button>
 <textarea id="out" rows="6" readonly hidden></textarea>
 </div>
+<button class="big plain" id="vendor">🚚 업체 납품 영수증 남기기</button>
 <button class="big plain" id="histbtn">📁 지난 기록</button>
 <section id="hist" hidden>
 <button class="big" id="csv">파일로 저장 (엑셀용)</button>
@@ -224,7 +225,13 @@ async function readTotal(at,src){
 const stamp=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())};
 function tripBox(at){
   const box=el('li',{className:'trip'});
-  box.append(el('h2',{textContent:day(at)+' '+new Date(at).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'})}));
+  const isV=history_.some(h=>h.at===at&&h.vendor);
+  box.append(el('h2',{textContent:(isV?'🚚 업체 납품 · ':'')+day(at)+' '+new Date(at).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'})}));
+  if(isV){
+    const who=el('input',{type:'text',placeholder:'업체 이름 (예: 음료 업체)',value:rec(at).vendor||''});
+    who.onchange=async()=>{rec(at).vendor=who.value;try{await putReceipt(at)}catch(e){say('업체 이름을 저장하지 못했어요.')}};
+    box.append(who);
+  }
   const total=el('input',{type:'text',inputMode:'decimal',placeholder:'총액 $ (영수증 금액)',value:rec(at).total});
   total.onchange=async()=>{rec(at).total=total.value;rec(at).note='';try{await putReceipt(at)}catch(e){say('총액을 저장하지 못했어요.')}};
   const row=el('div',{className:'row'});
@@ -232,6 +239,17 @@ function tripBox(at){
     el('button',{className:'s',textContent:'사진첩에서',onclick:()=>{target=at;$('rfile').click()}}));
   box.append(total,row);
   if(rec(at).note)box.append(el('p',{textContent:rec(at).note}));
+  if(isV){
+    let sure=false;
+    const x=el('button',{className:'s',textContent:'이 납품 기록 삭제'});
+    x.onclick=async()=>{
+      if(!sure){sure=true;x.textContent='정말 삭제? 한 번 더';return}
+      history_=history_.filter(h=>h.at!==at);saveHist();delete receipts[at];
+      try{const tx=(await dbp).transaction('r','readwrite');tx.objectStore('r').delete(at);await done_(tx)}catch(e){}
+      renderHist();
+    };
+    box.append(x);
+  }
   rec(at).photos.forEach((src,n)=>{
     const a=el('a',{href:src,download:'receipt-'+stamp(at)+'-'+(n+1)+'.jpg',className:'rcpt'});
     a.append(el('img',{src,alt:'영수증 '+(n+1)}),el('span',{textContent:'눌러서 저장'}));
@@ -254,6 +272,7 @@ function renderHist(){
   let last='';
   history_.forEach(h=>{
     if(h.at!==last){last=h.at;ul.append(tripBox(h.at))}
+    if(h.vendor)return;
     const li=el('li'),info=el('div',{className:'info'});
     info.append(el('strong',{textContent:(h.name||'(이름 없음)')+' · '+h.qty+'개'}));
     const again=el('button',{className:'s',textContent:'다시 담기',onclick:()=>{items.unshift({img:h.img,name:h.name,qty:h.qty});save();render();say('목록에 다시 담았어요.');scrollTo(0,0)}});
@@ -263,13 +282,19 @@ function renderHist(){
   });
   if(!history_.length)ul.append(el('p',{textContent:'아직 기록이 없어요.'}));
 }
+$('vendor').onclick=()=>{
+  history_.unshift({vendor:true,at:Date.now(),name:'',qty:'',img:''});
+  if(!saveHist()){history_.shift();say('저장 공간이 부족해요.');return}
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+  $('hist').hidden=false;renderHist();$('histlist').scrollIntoView({behavior:'smooth'});
+};
 $('histbtn').onclick=()=>{$('hist').hidden=!$('hist').hidden};
 $('csv').onclick=()=>{
   const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
   const p2=n=>String(n).padStart(2,'0');
   const date=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
   const time=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
-  const rows=[['날짜','시간','상품','수량','총액(장보기 1회)','영수증 사진 수']].concat(history_.map((h,i)=>{const first=i===0||history_[i-1].at!==h.at,r=rec(h.at);return[date(h.at),time(h.at),h.name||'(이름 없음)',h.qty,first?r.total:'',first?r.photos.length:'']}));
+  const rows=[['날짜','시간','상품','수량','총액(장보기 1회)','영수증 사진 수','업체']].concat(history_.map((h,i)=>{const first=i===0||history_[i-1].at!==h.at,r=rec(h.at);return[date(h.at),time(h.at),h.vendor?'(업체 납품)':h.name||'(이름 없음)',h.qty,first?r.total:'',first?r.photos.length:'',r.vendor||'']}));
   const blob=new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=el('a',{href:URL.createObjectURL(blob),download:'order-history-'+date(Date.now())+'.csv'});
   document.body.append(a);a.click();a.remove();
