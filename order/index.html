@@ -33,7 +33,10 @@ textarea{width:100%;margin-top:10px;font:inherit}
 #cam{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:flex;flex-direction:column}
 #video{flex:1;min-height:0;width:100%;object-fit:contain}
 .bar{display:grid;grid-template-columns:1fr auto 1fr;align-items:center;padding:16px 16px calc(16px + env(safe-area-inset-bottom));text-align:center}
-#close{justify-self:start;min-width:72px;height:52px;border:1px solid #fff;border-radius:14px;background:transparent;color:#fff;font:700 18px system-ui,sans-serif}
+#flip{justify-self:end}
+#count{position:absolute;top:16px;left:0;right:0;text-align:center}
+#close{justify-self:start}
+#close,#flip{min-width:72px;height:52px;border:1px solid #fff;border-radius:14px;background:transparent;color:#fff;font:700 18px system-ui,sans-serif}
 #snap{width:76px;height:76px;border-radius:50%;border:5px solid #999;background:#fff}
 [hidden]{display:none!important}
 </style>
@@ -55,7 +58,8 @@ textarea{width:100%;margin-top:10px;font:inherit}
 </main>
 <div id="cam" hidden>
 <video id="video" playsinline autoplay muted></video>
-<div class="bar"><button id="close">끝</button><button id="snap" aria-label="찍기"></button><span id="count" role="status"></span></div>
+<div class="bar"><button id="close">끝</button><button id="snap" aria-label="찍기"></button><button id="flip">🔄 전환</button></div>
+<span id="count" role="status"></span>
 </div>
 <script>
 const KEY='order-photo-list-v1';
@@ -109,14 +113,15 @@ $('file').onchange=e=>{
   img.onerror=()=>{say('이 사진은 열 수 없어요. 다시 찍어 주세요.');URL.revokeObjectURL(url)};
   img.src=url;
 };
-let stream=null,opening=false,shots=0;
+let stream=null,opening=false,shots=0,facing='environment';
 function stopCam(){if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('video').srcObject=null;$('cam').hidden=true}
-$('shoot').onclick=async()=>{
-  if(opening||stream)return;
+const getCam=how=>navigator.mediaDevices.getUserMedia({video:{facingMode:how,width:{ideal:1280}},audio:false});
+async function openCam(){
+  if(opening)return;
   opening=true;
+  stopCam();
   try{
-    stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280}},audio:false});
-    shots=0;$('count').textContent='';
+    try{stream=await getCam({exact:facing})}catch(e){stream=await getCam({ideal:facing})}
     $('video').srcObject=stream;$('cam').hidden=false;
     await $('video').play();
   }catch(e){
@@ -124,7 +129,9 @@ $('shoot').onclick=async()=>{
     say('카메라를 열 수 없어요. 카메라 허용을 확인하거나 아래 "사진 고르기"를 누르세요.');
   }
   opening=false;
-};
+}
+$('shoot').onclick=()=>{shots=0;$('count').textContent='';openCam()};
+$('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';openCam()};
 $('snap').onclick=()=>{
   const v=$('video');
   if(!v.videoWidth)return;
