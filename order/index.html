@@ -39,6 +39,7 @@ textarea{width:100%;margin-top:10px;font:inherit}
 #close,#flip{min-width:72px;height:52px;border:1px solid #fff;border-radius:14px;background:transparent;color:#fff;font:700 18px system-ui,sans-serif}
 #snap{width:76px;height:76px;border-radius:50%;border:5px solid #999;background:#fff}
 .noimg{width:92px;height:92px;flex:none;display:grid;place-items:center;border:2px dashed var(--line);border-radius:10px;font-size:30px}
+h2{font-size:17px;margin:18px 0 8px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -57,6 +58,11 @@ textarea{width:100%;margin-top:10px;font:inherit}
 <button class="big plain" id="clear">산 것만 지우기</button>
 <textarea id="out" rows="6" readonly hidden></textarea>
 </div>
+<button class="big plain" id="histbtn">📁 지난 기록</button>
+<section id="hist" hidden>
+<button class="big" id="csv">파일로 저장 (엑셀용)</button>
+<ul id="histlist"></ul>
+</section>
 </main>
 <div id="cam" hidden>
 <video id="video" playsinline autoplay muted></video>
@@ -154,13 +160,62 @@ $('copy').onclick=async()=>{
   try{await navigator.clipboard.writeText(t);say('복사했어요. 문자에 붙여넣으세요.')}
   catch(e){$('out').value=t;$('out').hidden=false;say('아래 글을 길게 눌러 복사하세요.')}
 };
-let armed=false;
-$('clear').onclick=()=>{
-  const label='산 것만 지우기';
-  if(!items.some(it=>it.done)){say('먼저 산 것을 체크해 주세요.');return}
-  if(!armed){armed=true;$('clear').textContent='정말 지울까요? 한 번 더 누르세요';setTimeout(()=>{armed=false;$('clear').textContent=label},4000);return}
-  armed=false;$('clear').textContent=label;items=items.filter(it=>!it.done);save();say('산 것을 지웠어요. 못 산 것은 남아 있어요.');render();
+const HKEY='order-history-v1';
+let history_=[];
+try{history_=JSON.parse(localStorage.getItem(HKEY))||[]}catch(e){}
+function saveHist(){try{localStorage.setItem(HKEY,JSON.stringify(history_));return true}catch(e){return false}}
+const shrink=src=>new Promise(res=>{
+  if(!src)return res('');
+  const img=new Image();
+  img.onload=()=>{const k=Math.min(1,140/Math.max(img.width,img.height)),c=el('canvas',{width:img.width*k,height:img.height*k});c.getContext('2d').drawImage(img,0,0,c.width,c.height);res(c.toDataURL('image/jpeg',.6))};
+  img.onerror=()=>res('');
+  img.src=src;
+});
+const day=t=>new Date(t).toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
+function renderHist(){
+  $('histbtn').textContent='📁 지난 기록 ('+history_.length+')';
+  const ul=$('histlist');ul.textContent='';
+  $('csv').hidden=!history_.length;
+  let last='';
+  history_.forEach(h=>{
+    if(day(h.at)!==last){last=day(h.at);ul.append(el('h2',{textContent:last}))}
+    const li=el('li'),info=el('div',{className:'info'});
+    info.append(el('strong',{textContent:(h.name||'(이름 없음)')+' · '+h.qty+'개'}));
+    const again=el('button',{className:'s',textContent:'다시 담기',onclick:()=>{items.unshift({img:h.img,name:h.name,qty:h.qty});save();render();say('목록에 다시 담았어요.');scrollTo(0,0)}});
+    const row=el('div',{className:'row'});row.append(again);info.append(row);
+    li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
+    ul.append(li);
+  });
+  if(!history_.length)ul.append(el('p',{textContent:'아직 기록이 없어요.'}));
+}
+$('histbtn').onclick=()=>{$('hist').hidden=!$('hist').hidden};
+$('csv').onclick=()=>{
+  const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+  const p2=n=>String(n).padStart(2,'0');
+  const date=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
+  const time=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
+  const rows=[['날짜','시간','상품','수량']].concat(history_.map(h=>[date(h.at),time(h.at),h.name||'(이름 없음)',h.qty]));
+  const blob=new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
+  const a=el('a',{href:URL.createObjectURL(blob),download:'order-history-'+date(Date.now())+'.csv'});
+  document.body.append(a);a.click();a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href),10000);
 };
+let armed=false,moving=false;
+$('clear').onclick=async()=>{
+  const label='산 것만 지우기';
+  if(moving)return;
+  if(!items.some(it=>it.done)){say('먼저 산 것을 체크해 주세요.');return}
+  if(!armed){armed=true;$('clear').textContent='기록으로 옮길까요? 한 번 더 누르세요';setTimeout(()=>{armed=false;$('clear').textContent=label},4000);return}
+  armed=false;moving=true;$('clear').textContent=label;
+  const done=items.filter(it=>it.done),at=Date.now();
+  const recs=await Promise.all(done.map(async it=>({img:await shrink(it.img),name:it.name,qty:it.qty,at})));
+  const before=history_;
+  history_=recs.concat(history_);
+  if(saveHist()){items=items.filter(it=>!done.includes(it));save();say('산 것을 지난 기록으로 옮겼어요.')}
+  else{history_=before;say('저장 공간이 부족해서 옮기지 못했어요. 목록은 그대로예요.')}
+  render();renderHist();moving=false;
+};
+renderHist();
 render();
 </script>
 </body>
