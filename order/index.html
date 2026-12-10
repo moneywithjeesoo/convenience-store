@@ -38,6 +38,7 @@ textarea{width:100%;margin-top:10px;font:inherit}
 #close{justify-self:start}
 #close,#flip{min-width:72px;height:52px;border:1px solid #fff;border-radius:14px;background:transparent;color:#fff;font:700 18px system-ui,sans-serif}
 #snap{width:76px;height:76px;border-radius:50%;border:5px solid #999;background:#fff}
+.noimg{width:92px;height:92px;flex:none;display:grid;place-items:center;border:2px dashed var(--line);border-radius:10px;font-size:30px}
 [hidden]{display:none!important}
 </style>
 </head>
@@ -47,6 +48,7 @@ textarea{width:100%;margin-top:10px;font:inherit}
 <p>떨어진 상품을 찍기만 하세요. 이름은 안 써도 돼요. (시험용)</p>
 <button class="big" id="shoot">📷 떨어진 것 찍기</button>
 <label class="big plain" id="fallback" hidden>사진 고르기<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+<button class="big plain" id="addname">✏️ 사진 없이 적기</button>
 <p id="msg" role="status"></p>
 <ul id="list"></ul>
 <p id="empty">아직 목록이 비어 있어요.</p>
@@ -91,7 +93,7 @@ function render(){
     chk.append(box,it.done?'샀어요':'아직 안 샀어요');
     li.className=it.done?'done':'';
     info.append(name,row,chk);
-    li.append(el('img',{src:it.img,alt:it.name||'상품 사진'}),info);
+    li.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
     ul.append(li);
   });
   $('empty').hidden=items.length>0;
@@ -140,6 +142,11 @@ $('snap').onclick=()=>{
 };
 $('close').onclick=stopCam;
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam()});
+$('addname').onclick=()=>{
+  items.unshift({img:'',name:'',qty:1});
+  say('이름을 적어 주세요.');save();render();
+  $('list').querySelector('input[type=text]').focus();
+};
 $('copy').onclick=async()=>{
   const left=items.filter(it=>!it.done);
   if(!left.length){say('다 샀어요. 남은 것이 없어요.');return}
