@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<title>가게 장부 (시험용)</title>
+<style>
+:root{--bg:#f4f6f5;--card:#fff;--ink:#15201d;--sub:#5d6b66;--main:#0f766e;--line:#dde4e1;--out:#b42318}
+@media (prefers-color-scheme:dark){:root{--bg:#0f1513;--card:#19211e;--ink:#ecf2f0;--sub:#9fada8;--main:#2dd4bf;--line:#2b3632;--out:#ff8a80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 system-ui,sans-serif}
+main{max-width:560px;margin:0 auto;padding:16px 16px 48px}
+h1{font-size:24px;margin:0}h2{font-size:19px;margin:24px 0 8px}
+a{color:var(--main)}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;margin-top:10px}
+label{display:block;margin-top:10px;font-size:15px;color:var(--sub)}
+input,select{width:100%;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:var(--ink)}
+button,.btn{font:700 17px system-ui,sans-serif;padding:14px;border-radius:12px;border:2px solid var(--main);background:transparent;color:var(--main);width:100%;margin-top:10px;cursor:pointer;text-align:center}
+button.main{background:var(--main);color:var(--bg)}
+.two{display:flex;gap:8px}.two>*{flex:1;min-width:0}
+.line{display:flex;justify-content:space-between;gap:8px;padding:4px 0}
+.total{font-weight:700;border-top:1px solid var(--line);margin-top:6px;padding-top:8px}
+.neg{color:var(--out)}
+.small{font-size:14px;color:var(--sub)}
+#msg{position:sticky;top:0;background:var(--bg);text-align:center;min-height:26px}
+.tx img{width:72px;height:96px;object-fit:cover;border-radius:8px;margin:6px 6px 0 0}
+.tx button{padding:8px;font-size:15px}
+[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>가게 장부</h1>
+<p class="small"><a href="../order/">← 발주 목록</a> · 시험용. 기록은 이 폰에만 저장돼요.</p>
+<p id="msg" role="status"></p>
+
+<form id="form" class="card">
+<div class="two">
+<select id="type" aria-label="종류"><option value="out">지출</option><option value="in">매출·수입</option></select>
+<input id="date" type="date" aria-label="날짜" required>
+</div>
+<label for="amount">금액 ($)</label><input id="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required>
+<label for="who">업체 / 거래처</label><input id="who">
+<label for="cat">분류</label><select id="cat"></select>
+<label for="pay">결제 방법</label><select id="pay"><option>현금</option><option>체크카드</option><option>신용카드</option><option>수표</option><option>은행이체</option></select>
+<label for="memo">메모</label><input id="memo">
+<label for="photo">영수증 사진 (선택)</label><input id="photo" type="file" accept="image/*">
+<button class="main" id="savebtn">저장</button>
+<button type="button" id="cancel" hidden>수정 취소</button>
+</form>
+
+<button id="import">발주 목록의 영수증 가져오기</button>
+
+<h2>월별 손익</h2>
+<input id="month" type="month" aria-label="월">
+<div class="card" id="report"></div>
+
+<h2>거래 내역</h2>
+<div id="list"></div>
+
+<h2>내보내기와 백업</h2>
+<button id="csvm">이 달 파일 (엑셀용)</button>
+<button id="csvy">올해 전체 파일 (엑셀용)</button>
+<button id="backup">전체 백업 저장 (영수증 포함)</button>
+<label class="btn">백업 불러오기<input id="restore" type="file" accept=".json,application/json" hidden></label>
+<p class="small">은행 연결, 급여 계산, 세금 계산, 복식부기는 없어요. 세금 신고는 회계사와 확인하세요. 종이 영수증은 보관하세요.</p>
+</main>
+<script>
+const CATS={out:['상품 매입','임대료','전기·수도·통신','급여','소모품','수리·유지','카드·은행 수수료','보험','세금·면허','기타 지출'],in:['상품 판매','기타 수입']};
+const KEY='store-books-v1',$=id=>document.getElementById(id);
+const el=(tag,props)=>Object.assign(document.createElement(tag),props);
+let tx=[],editing=null;
+try{tx=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
+const say=t=>$('msg').textContent=t;
+const persist=list=>{try{localStorage.setItem(KEY,JSON.stringify(list));tx=list;return true}catch(e){say('저장하지 못했어요. 저장 공간을 확인하세요.');return false}};
+const open_=name=>new Promise((ok,no)=>{const q=indexedDB.open(name,1);q.onupgradeneeded=()=>q.result.createObjectStore('r');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
+async function idb(name,mode,fn){
+  const db=await open_(name);
+  return new Promise((ok,no)=>{const t=db.transaction('r',mode),q=fn(t.objectStore('r'));t.oncomplete=()=>{db.close();ok(q&&q.result)};t.onerror=t.onabort=()=>{db.close();no(t.error)}});
+}
+const getPhoto=id=>idb('books-receipts','readonly',s=>s.get(id)).catch(()=>null);
+const putPhoto=(id,v)=>idb('books-receipts','readwrite',s=>s.put(v,id));
+const pad=n=>String(n).padStart(2,'0');
+const ymd=t=>{const d=new Date(t);return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())};
+const money=c=>(c<0?'-':'')+'$'+(Math.abs(c)/100).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+const cents=v=>Math.round(parseFloat(String(v).replace(/[$,\s]/g,''))*100);
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const shrink=file=>new Promise((ok,no)=>{const u=URL.createObjectURL(file),i=new Image();i.onload=()=>{const k=Math.min(1,1600/Math.max(i.width,i.height)),c=el('canvas',{width:i.width*k,height:i.height*k});c.getContext('2d').drawImage(i,0,0,c.width,c.height);URL.revokeObjectURL(u);ok(c.toDataURL('image/jpeg',.75))};i.onerror=()=>{URL.revokeObjectURL(u);no()};i.src=u});
+
+function fillCats(){const s=$('cat');s.textContent='';CATS[$('type').value].forEach(c=>s.append(el('option',{textContent:c,value:c})))}
+function resetForm(){editing=null;$('form').reset();$('date').value=ymd(Date.now());fillCats();$('savebtn').textContent='저장';$('cancel').hidden=true}
+$('type').onchange=fillCats;
+$('cancel').onclick=resetForm;
+$('form').onsubmit=async e=>{
+  e.preventDefault();
+  const amount=cents($('amount').value);
+  if(!(amount>0)){say('금액을 확인하세요.');return}
+  const old=tx.find(t=>t.id===editing);
+  const rec={id:editing||uid(),type:$('type').value,date:$('date').value,amount,who:$('who').value.trim(),cat:$('cat').value,pay:$('pay').value,memo:$('memo').value.trim(),photos:old?old.photos:0,src:old?old.src:undefined};
+  const f=$('photo').files[0];
+  if(f){try{const list=(await getPhoto(rec.id))||[];list.push(await shrink(f));await putPhoto(rec.id,list);rec.photos=list.length}catch(err){say('영수증 사진을 저장하지 못했어요.');return}}
+  if(!persist(old?tx.map(t=>t.id===rec.id?rec:t):[rec,...tx]))return;
+  if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
+  $('month').value=rec.date.slice(0,7);resetForm();render();say('저장했어요.');
+};
+
+const inMonth=()=>tx.filter(t=>t.date.startsWith($('month').value)).sort((a,b)=>b.date.localeCompare(a.date));
+const sum=l=>l.reduce((n,t)=>n+t.amount,0);
+function render(){
+  const list=inMonth(),box=$('report');box.textContent='';
+  const line=(a,b,cls)=>{const d=el('div',{className:'line '+(cls||'')});d.append(el('span',{textContent:a}),el('span',{textContent:b}));box.append(d)};
+  for(const [type,label] of [['in','매출·수입'],['out','지출']]){
+    const rows=list.filter(t=>t.type===type);
+    CATS[type].forEach(c=>{const n=sum(rows.filter(t=>t.cat===c));if(n)line(c,money(n))});
+    line(label+' 합계',money(sum(rows)),'total');
+  }
+  const net=sum(list.filter(t=>t.type==='in'))-sum(list.filter(t=>t.type==='out'));
+  line('남은 돈 (수입 − 지출)',money(net),'total'+(net<0?' neg':''));
+  const wrap=$('list');wrap.textContent='';
+  if(!list.length)wrap.append(el('p',{className:'small',textContent:'이 달 기록이 없어요.'}));
+  list.forEach(t=>{
+    const card=el('div',{className:'card tx'}),top=el('div',{className:'line'});
+    top.append(el('strong',{textContent:t.who||t.cat}),el('strong',{className:t.type==='out'?'neg':'',textContent:(t.type==='out'?'-':'+')+money(t.amount)}));
+    card.append(top,el('div',{className:'small',textContent:[t.date,t.cat,t.pay,t.memo].filter(Boolean).join(' · ')}));
+    const pics=el('div',{});card.append(pics);
+    if(t.photos)getPhoto(t.id).then(a=>(a||[]).forEach((src,i)=>{const l=el('a',{href:src,download:'receipt-'+t.date+'-'+(i+1)+'.jpg'});l.append(el('img',{src,alt:'영수증'}));pics.append(l)}));
+    const row=el('div',{className:'two'});
+    const edit=el('button',{type:'button',textContent:'수정',onclick:()=>{editing=t.id;$('type').value=t.type;fillCats();for(const k of ['date','who','cat','pay','memo'])$(k).value=t[k];$('amount').value=(t.amount/100).toFixed(2);$('savebtn').textContent='수정 저장';$('cancel').hidden=false;$('form').scrollIntoView({behavior:'smooth'})}});
+    let sure=false;
+    const del=el('button',{type:'button',textContent:'삭제'});
+    del.onclick=async()=>{
+      if(!sure){sure=true;del.textContent='정말 삭제?';return}
+      if(!persist(tx.filter(x=>x.id!==t.id)))return;
+      await idb('books-receipts','readwrite',s=>s.delete(t.id)).catch(()=>{});
+      if(editing===t.id)resetForm();render();
+    };
+    row.append(edit,del);card.append(row);wrap.append(card);
+  });
+}
+$('month').onchange=render;
+
+$('import').onclick=async()=>{
+  let hist=[];
+  try{hist=JSON.parse(localStorage.getItem('order-history-v1'))||[]}catch(e){}
+  let added=0,missing=0;
+  for(const at of [...new Set(hist.map(h=>h.at))]){
+    if(tx.some(t=>t.src===at))continue;
+    const r=await idb('order-receipts','readonly',s=>s.get(at)).catch(()=>null);
+    const amount=r?cents(r.total):NaN;
+    if(!(amount>0)){missing++;continue}
+    const id=uid(),photos=r.photos||[];
+    try{if(photos.length)await putPhoto(id,photos)}catch(e){say('영수증을 옮기지 못했어요.');break}
+    if(!persist([{id,type:'out',date:ymd(at),amount,who:r.vendor||'',cat:'상품 매입',pay:'현금',memo:'발주 목록에서 가져옴 (결제 방법 확인)',photos:photos.length,src:at},...tx]))break;
+    added++;
+  }
+  render();
+  say(added+'건 가져왔어요.'+(missing?' 총액이 없는 '+missing+'건은 뺐어요.':''));
+};
+
+function download(name,text,type){
+  const a=el('a',{href:URL.createObjectURL(new Blob([text],{type})),download:name});
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+function csv(list,name){
+  const cell=v=>{let s=String(v);if(typeof v==='string'&&/^[=+\-@]/.test(s))s="'"+s;return '"'+s.replace(/"/g,'""')+'"'};
+  const rows=[['날짜','종류','분류','업체/거래처','금액','결제방법','메모','영수증 수']].concat([...list].sort((a,b)=>a.date.localeCompare(b.date)).map(t=>[t.date,t.type==='in'?'수입':'지출',t.cat,t.who,(t.amount/100).toFixed(2),t.pay,t.memo,t.photos||0]));
+  download(name,'﻿'+rows.map(r=>r.map(cell).join(',')).join('\r\n'),'text/csv;charset=utf-8');
+}
+$('csvm').onclick=()=>csv(inMonth(),'books-'+$('month').value+'.csv');
+$('csvy').onclick=()=>{const y=$('month').value.slice(0,4);csv(tx.filter(t=>t.date.startsWith(y)),'books-'+y+'.csv')};
+$('backup').onclick=async()=>{
+  const photos={};
+  for(const t of tx)if(t.photos)photos[t.id]=await getPhoto(t.id);
+  download('books-backup-'+ymd(Date.now())+'.json',JSON.stringify({app:'store-books',tx,photos}),'application/json');
+};
+$('restore').onchange=async e=>{
+  const f=e.target.files[0];e.target.value='';
+  if(!f)return;
+  try{
+    const d=JSON.parse(await f.text());
+    if(d.app!=='store-books'||!Array.isArray(d.tx))throw 0;
+    const have=new Set(tx.map(t=>t.id)),fresh=d.tx.filter(t=>t&&!have.has(t.id)&&Number.isInteger(t.amount)&&typeof t.date==='string'&&CATS[t.type]);
+    for(const t of fresh)if(d.photos&&d.photos[t.id])await putPhoto(t.id,d.photos[t.id].filter(s=>String(s).startsWith('data:image/')));
+    if(persist([...fresh,...tx])){render();say(fresh.length+'건 불러왔어요.')}
+  }catch(err){say('이 앱의 백업 파일이 아니에요.')}
+};
+$('month').value=ymd(Date.now()).slice(0,7);
+resetForm();render();
+</script>
+</body>
+</html>
