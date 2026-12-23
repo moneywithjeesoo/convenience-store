@@ -26,6 +26,9 @@ button.del{margin-left:auto}
 .chk{display:flex;align-items:center;gap:10px;margin-top:8px;min-height:44px;font-weight:700}
 .chk input{width:28px;height:28px;accent-color:var(--main)}
 li.done img{opacity:.35}
+li.urgent{border:3px solid #dc2626}
+button.urg{width:100%;margin-top:8px;min-height:44px;border:2px solid #dc2626;border-radius:10px;background:transparent;color:#dc2626;font:700 18px system-ui,sans-serif;cursor:pointer}
+li.urgent button.urg{background:#dc2626;color:#fff}
 li.done .chk{color:var(--main)}
 .plain{background:transparent;color:var(--main);border:2px solid var(--main);font-size:17px;padding:14px}
 #msg{margin-top:10px;text-align:center}
@@ -100,7 +103,9 @@ function save(){try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){say
 function el(tag,props){return Object.assign(document.createElement(tag),props)}
 function render(){
   const ul=$('list');ul.textContent='';
-  items.forEach((it,i)=>{
+  const rank=it=>it.urgent&&!it.done?0:1;
+  [...items].sort((a,b)=>rank(a)-rank(b)).forEach(it=>{
+    const i=items.indexOf(it);
     const li=el('li'),info=el('div',{className:'info'}),row=el('div',{className:'row'});
     const name=el('input',{type:'text',value:it.name,placeholder:'이름 (안 써도 돼요)'});
     name.oninput=()=>{it.name=name.value;save()};
@@ -118,8 +123,13 @@ function render(){
     const chk=el('label',{className:'chk'}),box=el('input',{type:'checkbox',checked:!!it.done});
     box.onchange=()=>{it.done=box.checked;save();render()};
     chk.append(box,it.done?'샀어요':'아직 안 샀어요');
-    li.className=it.done?'done':'';
-    info.append(name,row,chk);
+    li.className=it.done?'done':it.urgent?'urgent':'';
+    info.append(name,row);
+    if(!it.done){
+      const u=el('button',{className:'urg',textContent:it.urgent?'🔴 급함 (누르면 해제)':'🔴 급함 표시',onclick:()=>{it.urgent=!it.urgent;save();render()}});
+      u.setAttribute('aria-pressed',!!it.urgent);info.append(u);
+    }
+    info.append(chk);
     li.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
     ul.append(li);
   });
@@ -175,12 +185,13 @@ document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam()})
 $('addname').onclick=()=>{
   items.unshift({img:'',name:'',qty:1});
   say('이름을 적어 주세요.');save();render();
-  $('list').querySelector('input[type=text]').focus();
+  const added=[...$('list').querySelectorAll('input[type=text]')].find(n=>!n.value);
+  if(added)added.focus();
 };
 $('copy').onclick=async()=>{
-  const left=items.filter(it=>!it.done);
+  const left=items.filter(it=>!it.done).sort((a,b)=>!!b.urgent-!!a.urgent);
   if(!left.length){say('다 샀어요. 남은 것이 없어요.');return}
-  const t=left.map((it,i)=>(i+1)+'. '+(it.name||'(사진 확인)')+' - '+it.qty+'개').join('\n');
+  const t=left.map((it,i)=>(i+1)+'. '+(it.urgent?'[급함] ':'')+(it.name||'(사진 확인)')+' - '+it.qty+'개').join('\n');
   try{await navigator.clipboard.writeText(t);say('복사했어요. 문자에 붙여넣으세요.')}
   catch(e){$('out').value=t;$('out').hidden=false;say('아래 글을 길게 눌러 복사하세요.')}
 };
