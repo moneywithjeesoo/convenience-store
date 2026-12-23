@@ -32,6 +32,9 @@ li.urgent button.urg{background:#dc2626;color:#fff}
 li.done .chk{color:var(--main)}
 .plain{background:transparent;color:var(--main);border:2px solid var(--main);font-size:17px;padding:14px}
 #msg{margin-top:10px;text-align:center}
+#me{width:100%;margin-top:10px;font:inherit;padding:10px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit}
+.shop{min-width:44px;height:44px;padding:0 12px;border:1px solid var(--main);border-radius:10px;background:transparent;color:inherit;font:inherit;cursor:pointer}
+.shop.on{background:var(--main);color:var(--bg)}
 textarea{width:100%;margin-top:10px;font:inherit}
 #cam{position:fixed;inset:0;z-index:9;background:#000;color:#fff;display:flex;flex-direction:column}
 #video{flex:1;min-height:0;width:100%;object-fit:contain}
@@ -66,6 +69,7 @@ h1{font-size:30px;margin:0 0 4px}
 <p id="msg" role="status"></p>
 <section id="buy">
 <h1 id="count_left">살 것 없음</h1>
+<input type="text" id="me" placeholder="내 이름 (처음 한 번만)" aria-label="내 이름">
 <div class="pair">
 <button class="big" id="shoot"><span>📷</span>사진 찍기</button>
 <button class="big plain" id="addname"><span>✏️</span>글로 적기</button>
@@ -101,6 +105,22 @@ try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
 const say=t=>$('msg').textContent=t;
 function save(){try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){say('저장 공간이 부족해요. 닫으면 목록이 사라질 수 있어요.')}}
 function el(tag,props){return Object.assign(document.createElement(tag),props)}
+const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
+const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+$('me').value=get('order-me');
+$('me').oninput=()=>put('order-me',$('me').value.trim());
+let shops=['Costco',"Sam's Club"];
+try{shops=JSON.parse(get('order-shops'))||shops}catch(e){}
+function shopRow(it){
+  const row=el('div',{className:'row'});
+  shops.forEach(n=>row.append(el('button',{className:'shop'+(it.store===n?' on':''),textContent:n,onclick:()=>{it.store=n;save();render()}})));
+  const other=el('input',{type:'text',placeholder:'다른 가게 이름',value:it.store&&!shops.includes(it.store)?it.store:''});
+  other.setAttribute('aria-label','산 가게');
+  other.onchange=()=>{const n=other.value.trim();it.store=n;if(n&&!shops.includes(n)){shops.push(n);put('order-shops',JSON.stringify(shops))}save();render()};
+  row.append(other);
+  return row;
+}
+const when=t=>new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'});
 function render(){
   const ul=$('list');ul.textContent='';
   const rank=it=>it.urgent&&!it.done?0:1;
@@ -121,7 +141,7 @@ function render(){
       btn('+','수량 늘리기',()=>{it.qty++;save();render()}),
       btn('삭제','이 상품 삭제',()=>{items.splice(i,1);save();render()},'del'));
     const chk=el('label',{className:'chk'}),box=el('input',{type:'checkbox',checked:!!it.done});
-    box.onchange=()=>{it.done=box.checked;save();render()};
+    box.onchange=()=>{it.done=box.checked;it.by=it.done?get('order-me'):'';it.boughtAt=it.done?Date.now():0;if(!it.done)it.store='';if(it.done&&!it.by)say('위에 내 이름을 적으면 누가 샀는지 남아요.');save();render()};
     chk.append(box,it.done?'샀어요':'아직 안 샀어요');
     li.className=it.done?'done':it.urgent?'urgent':'';
     info.append(name,row);
@@ -130,6 +150,7 @@ function render(){
       u.setAttribute('aria-pressed',!!it.urgent);info.append(u);
     }
     info.append(chk);
+    if(it.done)info.append(el('p',{textContent:[it.by,it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}),el('p',{textContent:'어디서 샀어요?'}),shopRow(it));
     li.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
     ul.append(li);
   });
@@ -302,6 +323,7 @@ function renderHist(){
     if(h.vendor)return;
     const li=el('li'),info=el('div',{className:'info'});
     info.append(el('strong',{textContent:(h.name||'(이름 없음)')+' · '+h.qty+'개'}));
+    info.append(el('p',{textContent:[when(h.boughtAt||h.at),h.by,h.store].filter(Boolean).join(' · ')}));
     const again=el('button',{className:'s',textContent:'다시 담기',onclick:()=>{items.unshift({img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요.')}});
     const row=el('div',{className:'row'});row.append(again);info.append(row);
     li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
@@ -324,7 +346,7 @@ $('csv').onclick=()=>{
   const p2=n=>String(n).padStart(2,'0');
   const date=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
   const time=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
-  const rows=[['날짜','시간','상품','수량','총액(장보기 1회)','영수증 사진 수','업체']].concat(history_.map((h,i)=>{const first=i===0||history_[i-1].at!==h.at,r=rec(h.at);return[date(h.at),time(h.at),h.vendor?'(업체 납품)':h.name||'(이름 없음)',h.qty,first?r.total:'',first?r.photos.length:'',r.vendor||'']}));
+  const rows=[['날짜','시간','상품','수량','총액(장보기 1회)','영수증 사진 수','업체','산 사람','산 가게']].concat(history_.map((h,i)=>{const first=i===0||history_[i-1].at!==h.at,r=rec(h.at);return[date(h.boughtAt||h.at),time(h.boughtAt||h.at),h.vendor?'(업체 납품)':h.name||'(이름 없음)',h.qty,first?r.total:'',first?r.photos.length:'',r.vendor||'',h.by||'',h.store||'']}));
   const blob=new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=el('a',{href:URL.createObjectURL(blob),download:'order-history-'+date(Date.now())+'.csv'});
   document.body.append(a);a.click();a.remove();
@@ -338,7 +360,7 @@ $('clear').onclick=async()=>{
   if(!armed){armed=true;$('clear').textContent='기록으로 옮길까요? 한 번 더 누르세요';setTimeout(()=>{armed=false;$('clear').textContent=label},4000);return}
   armed=false;moving=true;if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();$('clear').textContent=label;
   const done=items.filter(it=>it.done),at=Date.now();
-  const recs=await Promise.all(done.map(async it=>({img:await shrink(it.img),name:it.name,qty:it.qty,at})));
+  const recs=await Promise.all(done.map(async it=>({img:await shrink(it.img),name:it.name,qty:it.qty,at,by:it.by||'',store:it.store||'',boughtAt:it.boughtAt||at})));
   const before=history_;
   history_=recs.concat(history_);
   if(saveHist()){items=items.filter(it=>!done.includes(it));save();say('산 것을 지난 기록으로 옮겼어요.')}
