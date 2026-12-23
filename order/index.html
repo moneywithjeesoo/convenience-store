@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="robots" content="noindex,nofollow">
-<title>발주 사진 목록 (시험용)</title>
+<title>가게 발주</title>
 <style>
 :root{--bg:#f4f6f5;--card:#fff;--ink:#15201d;--sub:#5d6b66;--main:#0f766e;--line:#dde4e1}
 @media (prefers-color-scheme:dark){:root{--bg:#0f1513;--card:#19211e;--ink:#ecf2f0;--sub:#9fada8;--main:#2dd4bf;--line:#2b3632}}
@@ -62,6 +62,17 @@ h1{font-size:30px;margin:0 0 4px}
 .chk{background:var(--bg);border-radius:10px;padding:8px 10px;font-size:20px}
 .chk input{width:36px;height:36px}
 #msg{position:sticky;top:0;z-index:4;background:var(--bg);margin:0;min-height:28px;color:var(--main);font-weight:700}
+.item{display:block;padding:8px}
+.head{display:flex;align-items:center;gap:10px}
+.head{align-items:stretch}
+.pic{width:128px;height:128px;flex:none;padding:0;border:2px dashed var(--line);border-radius:12px;background:transparent;color:var(--sub);font:700 18px system-ui,sans-serif;overflow:hidden}
+.pic img{width:100%;height:100%;object-fit:cover}
+.mid{flex:1;min-width:0;display:flex;flex-direction:column;gap:4px}
+.title{border:0;background:transparent;color:inherit;text-align:left;padding:0;font:700 25px/1.25 system-ui,sans-serif;overflow-wrap:anywhere}
+.mid small{color:var(--sub);font-size:15px}
+.buy{margin-top:auto;min-height:52px;border:2px solid var(--main);border-radius:14px;background:transparent;color:var(--main);font:700 20px system-ui,sans-serif}
+.done .buy{background:var(--main);color:var(--bg)}
+.done .title,.done .pic{opacity:.5}
 </style>
 </head>
 <body>
@@ -91,7 +102,7 @@ h1{font-size:30px;margin:0 0 4px}
 <button class="big plain" id="csv">파일로 저장 (엑셀용)</button>
 </section>
 </main>
-<nav class="nav"><button id="buytab" class="on">🛒 살 것</button><button id="histbtn">📁 기록</button><a href="../books/">📒 장부</a></nav>
+<nav class="nav"><button id="buytab" class="on">🛒 살 것</button><button id="histbtn">📁 기록</button></nav>
 <div id="cam" hidden>
 <video id="video" playsinline autoplay muted></video>
 <div class="bar"><button id="close">끝</button><button id="snap" aria-label="찍기"></button><button id="flip">🔄 전환</button></div>
@@ -121,37 +132,41 @@ function shopRow(it){
   return row;
 }
 const when=t=>new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'});
+let open_=null,photoFor=null;
+const isTob=it=>it.tob??/담배|marlboro|newport|camel|말보로/i.test(it.name);
 function render(){
   const ul=$('list');ul.textContent='';
-  const rank=it=>it.urgent&&!it.done?0:1;
+  const rank=it=>it.done?2:it.urgent?0:1;
   [...items].sort((a,b)=>rank(a)-rank(b)).forEach(it=>{
-    const i=items.indexOf(it);
-    const li=el('li'),info=el('div',{className:'info'}),row=el('div',{className:'row'});
-    const name=el('input',{type:'text',value:it.name,placeholder:'이름 (안 써도 돼요)'});
-    name.oninput=()=>{it.name=name.value;save()};
-    const btn=(label,aria,fn,cls)=>{const b=el('button',{className:'s '+(cls||''),textContent:label,onclick:fn});b.setAttribute('aria-label',aria);return b};
-    const qty=el('input',{type:'number',className:'qty',inputMode:'numeric',min:1,value:it.qty});
-    qty.setAttribute('aria-label','수량');
-    qty.onfocus=()=>qty.select();
-    qty.oninput=()=>{const n=parseInt(qty.value,10);if(n>0){it.qty=n;save()}};
-    qty.onblur=()=>{qty.value=it.qty};
-    row.append(
-      btn('−','수량 줄이기',()=>{it.qty=Math.max(1,it.qty-1);save();render()}),
-      qty,
-      btn('+','수량 늘리기',()=>{it.qty++;save();render()}),
-      btn('삭제','이 상품 삭제',()=>{items.splice(i,1);save();render()},'del'));
-    const chk=el('label',{className:'chk'}),box=el('input',{type:'checkbox',checked:!!it.done});
-    box.onchange=()=>{it.done=box.checked;it.by=it.done?get('order-me'):'';it.boughtAt=it.done?Date.now():0;if(!it.done)it.store='';if(it.done&&!it.by)say('위에 내 이름을 적으면 누가 샀는지 남아요.');save();render()};
-    chk.append(box,it.done?'샀어요':'아직 안 샀어요');
-    li.className=it.done?'done':it.urgent?'urgent':'';
-    info.append(name,row);
-    if(!it.done){
-      const u=el('button',{className:'urg',textContent:it.urgent?'🔴 급함 (누르면 해제)':'🔴 급함 표시',onclick:()=>{it.urgent=!it.urgent;save();render()}});
-      u.setAttribute('aria-pressed',!!it.urgent);info.append(u);
+    const li=el('li',{className:'item'+(it.done?' done':it.urgent?' urgent':'')}),head=el('div',{className:'head'}),mid=el('div',{className:'mid'});
+    const toggle=()=>{open_=open_===it?null:it;render()};
+    const pic=el('button',{className:'pic',onclick:()=>{if(it.img)toggle();else{photoFor=it;openCam()}}});
+    pic.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('span',{textContent:'📷 사진'}));
+    const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;save()};return n};
+    if(!it.name||open_===it)mid.append(nameBox());
+    else mid.append(el('button',{className:'title',textContent:it.name,onclick:toggle}));
+    const tags=[it.urgent&&!it.done?'🔴 급함':'',isTob(it)?'🚬 담배':'',it.qty>1?it.qty+'개':''].filter(Boolean).join(' · ');
+    if(tags)mid.append(el('small',{textContent:tags}));
+    if(it.done)mid.append(el('small',{textContent:[it.by,it.store,it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}));
+    const buy=el('button',{className:'buy',textContent:it.done?'✓ 샀음':'샀어요',onclick:()=>{
+      it.done=!it.done;it.by=it.done?get('order-me'):'';it.boughtAt=it.done?Date.now():0;if(!it.done)it.store='';
+      say(it.done&&!it.by?'위에 내 이름을 적으면 누가 샀는지 남아요.':'');save();render()}});
+    mid.append(buy);
+    head.append(pic,mid);li.append(head);
+    if(it.done&&!it.store)li.append(el('p',{textContent:'어디서 샀어요?'}),shopRow(it));
+    if(open_===it){
+      const btn=(label,fn,cls)=>el('button',{className:'s '+(cls||''),textContent:label,onclick:fn});
+      const row=el('div',{className:'row'});
+      row.append(btn('−',()=>{it.qty=Math.max(1,it.qty-1);save();render()}),el('b',{textContent:it.qty+'개'}),
+        btn('+',()=>{it.qty++;save();render()}),
+        btn(it.urgent?'급함 해제':'🔴 급함',()=>{it.urgent=!it.urgent;save();render()}),
+        btn(isTob(it)?'담배 아님':'🚬 담배',()=>{it.tob=!isTob(it);save();render()}),
+        btn('📷 다시 찍기',()=>{photoFor=it;openCam()}),
+        btn('삭제',()=>{items.splice(items.indexOf(it),1);open_=null;save();render()},'del'),
+        btn('완료',()=>{open_=null;render()}));
+      li.append(row);
+      if(it.done&&it.store)li.append(shopRow(it));
     }
-    info.append(chk);
-    if(it.done)info.append(el('p',{textContent:[it.by,it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}),el('p',{textContent:'어디서 샀어요?'}),shopRow(it));
-    li.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
     ul.append(li);
   });
   $('empty').hidden=items.length>0;
@@ -160,18 +175,18 @@ function render(){
   $('actions').hidden=items.length===0;
   $('out').hidden=true;
 }
-function addPhoto(source,w,h){
+function addPhoto(source,w,h,to){
   const k=Math.min(1,400/Math.max(w,h));
   const c=el('canvas',{width:w*k,height:h*k});
   c.getContext('2d').drawImage(source,0,0,c.width,c.height);
-  items.unshift({img:c.toDataURL('image/jpeg',.7),name:'',qty:1});
-  say('추가했어요.');save();render();
+  if(to)to.img=c.toDataURL('image/jpeg',.7);else items.unshift({img:c.toDataURL('image/jpeg',.7),name:'',qty:1});
+  say(to?'사진을 넣었어요.':'추가했어요.');save();render();
 }
 $('file').onchange=e=>{
   const f=e.target.files[0];e.target.value='';
   if(!f)return;
   const url=URL.createObjectURL(f),img=new Image();
-  img.onload=()=>{addPhoto(img,img.width,img.height);URL.revokeObjectURL(url)};
+  img.onload=()=>{addPhoto(img,img.width,img.height,photoFor);photoFor=null;URL.revokeObjectURL(url)};
   img.onerror=()=>{say('이 사진은 열 수 없어요. 다시 찍어 주세요.');URL.revokeObjectURL(url)};
   img.src=url;
 };
@@ -192,22 +207,22 @@ async function openCam(){
   }
   opening=false;
 }
-$('shoot').onclick=()=>{target=null;shots=0;$('count').textContent='';openCam()};
+$('shoot').onclick=()=>{photoFor=null;target=null;shots=0;$('count').textContent='';openCam()};
 $('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';openCam()};
 $('snap').onclick=()=>{
   const v=$('video');
   if(!v.videoWidth)return;
   if(target){const at=target;target=null;addReceipt(at,v,v.videoWidth,v.videoHeight);stopCam();return}
+  if(photoFor){addPhoto(v,v.videoWidth,v.videoHeight,photoFor);photoFor=null;stopCam();return}
   addPhoto(v,v.videoWidth,v.videoHeight);
   $('count').textContent=++shots+'개 찍음';
 };
-$('close').onclick=()=>{target=null;stopCam()};
+$('close').onclick=()=>{photoFor=null;target=null;stopCam()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam()});
 $('addname').onclick=()=>{
-  items.unshift({img:'',name:'',qty:1});
+  open_={img:'',name:'',qty:1};items.unshift(open_);
   say('이름을 적어 주세요.');save();render();
-  const added=[...$('list').querySelectorAll('input[type=text]')].find(n=>!n.value);
-  if(added)added.focus();
+  $('list').querySelector('input[type=text]').focus();
 };
 $('copy').onclick=async()=>{
   const left=items.filter(it=>!it.done).sort((a,b)=>!!b.urgent-!!a.urgent);
