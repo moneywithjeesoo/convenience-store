@@ -78,6 +78,8 @@ h1{font-size:30px;margin:0 0 4px}
 #sharebar.off{border-color:#d97706}
 #sharebar button{width:100%;margin-top:8px;min-height:48px;border:2px solid var(--main);border-radius:12px;background:transparent;color:var(--main);font:700 18px system-ui,sans-serif;cursor:pointer}
 #sharebar button.main{background:var(--main);color:var(--bg)}
+#dayrow input{flex:1;min-width:150px;height:44px;font:inherit;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit}
+#hsum{margin-top:8px;font-weight:700;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -103,6 +105,8 @@ h1{font-size:30px;margin:0 0 4px}
 </section>
 <section id="hist" hidden>
 <h1>지난 기록 · Records</h1>
+<div class="row" id="dayrow"><button class="s" id="dayprev" aria-label="전날">◀</button><input type="date" id="hday" aria-label="날짜 고르기 · Pick a date"><button class="s" id="daynext" aria-label="다음날">▶</button><button class="s" id="dayall">전체 · All</button></div>
+<p id="hsum"></p>
 <button class="big plain" id="vendor">🚚 업체 납품 영수증 · Vendor receipt</button>
 <ul id="histlist"></ul>
 <input id="rfile" type="file" accept="image/*" hidden>
@@ -489,8 +493,11 @@ $('rfile').onchange=e=>{
 function renderHist(){
   const ul=$('histlist');ul.textContent='';
   $('csv').hidden=!history_.length;$('wipehist').hidden=!history_.length;
+  const V=view(),sel=$('hday').value;
+  const ats=[...new Set(V.map(h=>h.at))],sum=ats.reduce((t,at)=>t+(parseFloat(String(rec(at).total).replace(/[^0-9.]/g,''))||0),0);
+  $('hsum').textContent=(sel?ymdLabel(sel)+' · ':'전체 · All · ')+V.filter(h=>!h.vendor).length+'개 품목 items'+(sum?' · 총액 Total $'+sum.toFixed(2):'');
   let last='';
-  history_.forEach(h=>{
+  V.forEach(h=>{
     if(h.at!==last){last=h.at;ul.append(tripBox(h.at))}
     if(h.vendor)return;
     const li=el('li'),info=el('div',{className:'info'});
@@ -502,8 +509,16 @@ function renderHist(){
     li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
     ul.append(li);
   });
-  if(!history_.length)ul.append(el('p',{textContent:'아직 기록이 없어요. · No records yet.'}));
+  if(!V.length)ul.append(el('p',{textContent:sel?'이 날은 기록이 없어요. · No records on this day.':'아직 기록이 없어요. · No records yet.'}));
 }
+const ymd=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
+const ymdLabel=v=>{const [y,m,d]=v.split('-').map(Number);return day(new Date(y,m-1,d).getTime())};
+const view=()=>{const sel=$('hday').value;return sel?history_.filter(h=>ymd(h.boughtAt||h.at)===sel||ymd(h.at)===sel):history_};
+$('hday').onchange=renderHist;
+$('dayall').onclick=()=>{$('hday').value='';renderHist()};
+const shiftDay=n=>{const v=$('hday').value||ymd(Date.now());const [y,m,d]=v.split('-').map(Number);$('hday').value=ymd(new Date(y,m-1,d+n).getTime());renderHist()};
+$('dayprev').onclick=()=>shiftDay($('hday').value?-1:0);
+$('daynext').onclick=()=>shiftDay($('hday').value?1:0);
 $('vendor').onclick=()=>{
   history_.unshift({vendor:true,at:Date.now(),name:'',qty:'',img:''});
   if(!saveHist()){history_.shift();say('저장 공간이 부족해요.');return}
@@ -519,7 +534,7 @@ $('csv').onclick=()=>{
   const p2=n=>String(n).padStart(2,'0');
   const date=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
   const time=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
-  const rows=[['날짜','시간','상품','수량','총액(장보기 1회)','영수증 사진 수','업체','산 사람','산 가게']].concat(history_.map((h,i)=>{const first=i===0||history_[i-1].at!==h.at,r=rec(h.at);return[date(h.boughtAt||h.at),time(h.boughtAt||h.at),h.vendor?'(업체 납품)':h.name||'(이름 없음)',h.qty,first?r.total:'',first?r.photos.length:'',r.vendor||'',h.by||'',h.store||'']}));
+  const rows=[['날짜','시간','상품','수량','총액(장보기 1회)','영수증 사진 수','업체','산 사람','산 가게']].concat(view().map((h,i,H)=>{const first=i===0||H[i-1].at!==h.at,r=rec(h.at);return[date(h.boughtAt||h.at),time(h.boughtAt||h.at),h.vendor?'(업체 납품)':h.name||'(이름 없음)',h.qty,first?r.total:'',first?r.photos.length:'',r.vendor||'',h.by||'',h.store||'']}));
   const blob=new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
   const a=el('a',{href:URL.createObjectURL(blob),download:'order-history-'+date(Date.now())+'.csv'});
   document.body.append(a);a.click();a.remove();
