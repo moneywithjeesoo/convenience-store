@@ -1,0 +1,17 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // 가게 발주 앱: 링크(#s=...)를 아는 사람만 그 가게 목록을 읽고 쓸 수 있어요.
+    // 가게 목록 전체를 훑어보는 건 막혀 있어요.
+    match /stores/{store}/{col}/{id} {
+      allow get, list, delete: if store.size() >= 24
+        && col in ['items', 'history', 'trips', 'photos'];
+      allow create, update: if store.size() >= 24
+        && col in ['items', 'history', 'trips', 'photos']
+        && request.resource.data.size() <= 20
+        && (!('img' in request.resource.data)
+            || (request.resource.data.img is string
+                && request.resource.data.img.size() < 950000));
+    }
+  }
+}

@@ -73,6 +73,10 @@ h1{font-size:30px;margin:0 0 4px}
 .buy{margin-top:auto;min-height:52px;border:2px solid var(--main);border-radius:14px;background:transparent;color:var(--main);font:700 20px system-ui,sans-serif}
 .done .buy{background:var(--main);color:var(--bg)}
 .done .title,.done .pic{opacity:.5}
+#sharebar{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--card);border:1px solid var(--line);font-size:17px}
+#sharebar.off{border-color:#d97706}
+#sharebar button{width:100%;margin-top:8px;min-height:48px;border:2px solid var(--main);border-radius:12px;background:transparent;color:var(--main);font:700 18px system-ui,sans-serif;cursor:pointer}
+#sharebar button.main{background:var(--main);color:var(--bg)}
 </style>
 </head>
 <body>
@@ -80,6 +84,7 @@ h1{font-size:30px;margin:0 0 4px}
 <p id="msg" role="status"></p>
 <section id="buy">
 <h1 id="count_left">살 것 없음</h1>
+<div id="sharebar" hidden></div>
 <input type="text" id="me" placeholder="내 이름 (처음 한 번만)" aria-label="내 이름">
 <div class="pair">
 <button class="big" id="shoot"><span>📷</span>사진 찍기</button>
@@ -114,10 +119,139 @@ const $=id=>document.getElementById(id);
 let items=[];
 try{items=JSON.parse(localStorage.getItem(KEY))||[]}catch(e){}
 const say=t=>$('msg').textContent=t;
-function save(){try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){say('저장 공간이 부족해요. 닫으면 목록이 사라질 수 있어요.')}}
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const fixIds=arr=>arr.forEach((x,i)=>{if(!x.id)x.id=newId();if(!x.at)x.at=Date.now()-i});
+fixIds(items);
+function save(){
+  fixIds(items);
+  if(cloud){sync('items',items);return}
+  try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){say('저장 공간이 부족해요. 닫으면 목록이 사라질 수 있어요.')}
+}
+let saveT=0;
 function el(tag,props){return Object.assign(document.createElement(tag),props)}
 const get=k=>{try{return localStorage.getItem(k)||''}catch(e){return ''}};
 const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
+
+/* ===== 함께 쓰기 (Firebase Firestore, 무료 Spark 요금제) ===== */
+// 지수님 Firebase 웹 앱 설정이 들어갈 자리. 비어 있으면 예전처럼 이 폰에만 저장돼요.
+const FB_CONFIG_LIVE=null;
+const FB_TEST=window.__FB_TEST||null;
+const FB_CONFIG=FB_TEST?FB_TEST.config:FB_CONFIG_LIVE;
+const FB_VER='11.10.0';
+const SKEY='order-store';
+let cloud=null,cloudOnline=false;
+const synced={items:new Map(),history:new Map(),trips:new Map(),photos:new Set()};
+const stable=o=>JSON.stringify(o,Object.keys(o).sort());
+const plain=o=>JSON.parse(JSON.stringify(o));
+function cloudFail(e){console.warn(e);say('공유 목록에 저장하지 못했어요. 인터넷을 확인하고 다시 해 주세요.')}
+function sync(name,arr){
+  const m=synced[name],seen=new Set(),{fs}=cloud;
+  for(const x of arr){
+    const d=plain(x),j=stable(d);seen.add(x.id);
+    if(m.get(x.id)!==j){m.set(x.id,j);fs.setDoc(cloud.doc(name,x.id),d).catch(cloudFail)}
+  }
+  for(const id of [...m.keys()])if(!seen.has(id)){m.delete(id);fs.deleteDoc(cloud.doc(name,id)).catch(cloudFail)}
+}
+function merge(old,docs){
+  const byId=new Map(old.map(x=>[x.id,x]));
+  return docs.map(d=>{const o=byId.get(d.id);if(!o)return d;for(const k of Object.keys(o))if(!(k in d))delete o[k];return Object.assign(o,d)});
+}
+const busy=()=>{const a=document.activeElement;return !!(a&&a.matches&&a.matches('input,textarea')&&a.closest('#list,#histlist'))};
+let pend=false;
+function renderSafe(){if(busy()){pend=true;return}pend=false;render();renderHist()}
+document.addEventListener('blur',()=>setTimeout(()=>{if(pend&&!busy())renderSafe()},60),true);
+let storeId=(location.hash.match(/s=([A-Za-z0-9]{24,40})/)||[])[1]||get(SKEY);
+const shareUrl=()=>location.origin+location.pathname+'#s='+storeId;
+async function fbMods(){
+  if(window.__FB_MODS)return window.__FB_MODS;
+  const [app,fs]=await Promise.all([
+    import('https://www.gstatic.com/firebasejs/'+FB_VER+'/firebase-app.js'),
+    import('https://www.gstatic.com/firebasejs/'+FB_VER+'/firebase-firestore.js')]);
+  return {app,fs};
+}
+async function connect(upload){
+  const {app,fs}=await fbMods();
+  const a=app.initializeApp(FB_CONFIG,'order-'+newId());
+  let db;
+  if(FB_TEST&&FB_TEST.mem)db=fs.initializeFirestore(a,{localCache:fs.memoryLocalCache()});
+  else try{db=fs.initializeFirestore(a,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})}catch(e){db=fs.getFirestore(a)}
+  if(FB_TEST&&FB_TEST.emu)fs.connectFirestoreEmulator(db,FB_TEST.emu[0],FB_TEST.emu[1]);
+  cloud={fs,db,doc:(c,id)=>fs.doc(db,'stores',storeId,c,String(id)),col:c=>fs.collection(db,'stores',storeId,c)};
+  if(upload){
+    fixIds(items);fixIds(history_);save();saveHist();
+    for(const at of Object.keys(receipts))await putReceipt(Number(at)).catch(cloudFail);
+  }else{items=[];history_=[];receipts={}}
+  listen();
+}
+let firstItems=true,subs=[],relT=0;
+function relisten(e){
+  console.warn(e);cloudOnline=false;shareBar();
+  subs.forEach(u=>{try{u()}catch(x){}});subs=[];
+  clearTimeout(relT);relT=setTimeout(listen,4000);
+}
+function listen(){
+  const {fs}=cloud;subs.forEach(u=>{try{u()}catch(x){}});subs=[];
+  subs.push(fs.onSnapshot(cloud.col('items'),{includeMetadataChanges:true},snap=>{
+    const was=cloudOnline;cloudOnline=!snap.metadata.fromCache;
+    if(was!==cloudOnline)shareBar();
+    if(!firstItems)snap.docChanges().forEach(c=>{
+      if(c.doc.metadata.hasPendingWrites||c.type==='removed')return;
+      const d=c.doc.data(),o=items.find(x=>x.id===d.id),nm=d.name||'사진 상품';
+      if(c.type==='added'&&!d.done){say('➕ '+(d.addedBy?d.addedBy+'님이 추가: ':'새로 추가: ')+nm+(d.urgent?' (급함)':''));buzz(d.urgent)}
+      else if(c.type==='modified'&&d.urgent&&!d.done&&o&&!o.urgent){say('🔴 급함: '+nm);buzz(true)}
+    });
+    firstItems=false;
+    const docs=snap.docs.map(d=>d.data()).sort((a,b)=>(b.at||0)-(a.at||0));
+    items=merge(items,docs);
+    synced.items=new Map(docs.map(d=>[d.id,stable(d)]));
+    renderSafe();
+  },relisten));
+  subs.push(fs.onSnapshot(fs.query(cloud.col('history'),fs.orderBy('at','desc'),fs.limit(400)),snap=>{
+    const docs=snap.docs.map(d=>d.data()).sort((a,b)=>(b.at-a.at)||String(a.id).localeCompare(String(b.id)));
+    history_=merge(history_,docs);
+    synced.history=new Map(docs.map(d=>[d.id,stable(d)]));
+    renderSafe();
+  },relisten));
+  subs.push(fs.onSnapshot(fs.query(cloud.col('trips'),fs.orderBy('at','desc'),fs.limit(200)),snap=>{
+    snap.docs.forEach(s=>{const d=s.data(),r=rec(d.at);r.total=d.total||'';r.vendor=d.vendor||'';synced.trips.set(String(d.at),stable(d))});
+    renderSafe();
+  },relisten));
+  subs.push(fs.onSnapshot(fs.query(cloud.col('photos'),fs.orderBy('at','desc'),fs.limit(300)),snap=>{
+    const by={};
+    snap.docs.forEach(s=>{const d=s.data();(by[d.at]=by[d.at]||[]).push(d);synced.photos.add(s.id)});
+    for(const at in by)rec(at).photos=by[at].sort((a,b)=>a.n-b.n).map(d=>d.img);
+    renderSafe();
+  },relisten));
+}
+const buzz=strong=>{try{navigator.vibrate&&navigator.vibrate(strong?[300,100,300]:150)}catch(e){}};
+function shareBar(){
+  const b=$('sharebar');
+  if(!FB_CONFIG){b.hidden=true;return}
+  b.hidden=false;b.textContent='';b.className='';
+  if(!cloud){
+    b.append(el('div',{textContent:'👥 지금은 이 폰에만 저장돼요.'}),
+      el('button',{className:'main',textContent:'함께 쓰기 시작 (내 목록 올리기)',onclick:startShare}));
+    return;
+  }
+  if(!cloudOnline)b.className='off';
+  b.append(el('div',{textContent:cloudOnline?'👥 함께 쓰는 중 · 실시간 연결됨':'📴 인터넷 연결을 기다리는 중 · 연결되면 자동으로 올라가요'}),
+    el('button',{textContent:'🔗 직원에게 링크 보내기',onclick:sendLink}));
+}
+let starting=false;
+async function startShare(){
+  if(starting||cloud)return;starting=true;
+  const abc='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789',r=new Uint32Array(28);
+  crypto.getRandomValues(r);storeId=[...r].map(n=>abc[n%abc.length]).join('');
+  try{await connect(true);put(SKEY,storeId);history.replaceState(null,'','#s='+storeId);say('공유를 시작했어요. 이제 직원에게 링크를 보내세요.')}
+  catch(e){console.warn(e);cloud=null;storeId='';say('공유를 시작하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.')}
+  starting=false;shareBar();
+}
+async function sendLink(){
+  const url=shareUrl(),text='가게 발주 목록이에요. 눌러서 열고, 처음에 내 이름을 적어 주세요.';
+  try{if(navigator.share){await navigator.share({title:'가게 발주',text,url});return}}catch(e){if(e&&e.name==='AbortError')return}
+  try{await navigator.clipboard.writeText(text+'\n'+url);say('링크를 복사했어요. 문자에 붙여넣으세요.')}
+  catch(e){$('out').value=text+'\n'+url;$('out').hidden=false;$('actions').hidden=false;say('아래 글을 길게 눌러 복사하세요.')}
+}
 $('me').value=get('order-me');
 $('me').oninput=()=>put('order-me',$('me').value.trim());
 let shops=['Costco',"Sam's Club"];
@@ -142,10 +276,10 @@ function render(){
     const toggle=()=>{open_=open_===it?null:it;render()};
     const pic=el('button',{className:'pic',onclick:()=>{if(it.img)toggle();else{photoFor=it;openCam()}}});
     pic.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('span',{textContent:'📷 사진'}));
-    const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;save()};return n};
+    const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;clearTimeout(saveT);saveT=setTimeout(()=>{it.name=n.value;save()},cloud?700:0)};n.onblur=()=>{clearTimeout(saveT);it.name=n.value;save()};return n};
     if(!it.name||open_===it)mid.append(nameBox());
     else mid.append(el('button',{className:'title',textContent:it.name,onclick:toggle}));
-    const tags=[it.urgent&&!it.done?'🔴 급함':'',isTob(it)?'🚬 담배':'',it.qty>1?it.qty+'개':''].filter(Boolean).join(' · ');
+    const tags=[it.urgent&&!it.done?'🔴 급함':'',isTob(it)?'🚬 담배':'',it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음':''].filter(Boolean).join(' · ');
     if(tags)mid.append(el('small',{textContent:tags}));
     if(it.done)mid.append(el('small',{textContent:[it.by,it.store,it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}));
     const buy=el('button',{className:'buy',textContent:it.done?'✓ 샀음':'샀어요',onclick:()=>{
@@ -179,7 +313,7 @@ function addPhoto(source,w,h,to){
   const k=Math.min(1,400/Math.max(w,h));
   const c=el('canvas',{width:w*k,height:h*k});
   c.getContext('2d').drawImage(source,0,0,c.width,c.height);
-  if(to)to.img=c.toDataURL('image/jpeg',.7);else items.unshift({img:c.toDataURL('image/jpeg',.7),name:'',qty:1});
+  if(to)to.img=c.toDataURL('image/jpeg',.7);else items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:c.toDataURL('image/jpeg',.7),name:'',qty:1});
   say(to?'사진을 넣었어요.':'추가했어요.');save();render();
 }
 $('file').onchange=e=>{
@@ -220,7 +354,7 @@ $('snap').onclick=()=>{
 $('close').onclick=()=>{photoFor=null;target=null;stopCam()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam()});
 $('addname').onclick=()=>{
-  open_={img:'',name:'',qty:1};items.unshift(open_);
+  open_={id:newId(),at:Date.now(),addedBy:get('order-me'),img:'',name:'',qty:1};items.unshift(open_);
   say('이름을 적어 주세요.');save();render();
   $('list').querySelector('input[type=text]').focus();
 };
@@ -234,7 +368,8 @@ $('copy').onclick=async()=>{
 const HKEY='order-history-v1';
 let history_=[];
 try{history_=JSON.parse(localStorage.getItem(HKEY))||[]}catch(e){}
-function saveHist(){try{localStorage.setItem(HKEY,JSON.stringify(history_));return true}catch(e){return false}}
+fixIds(history_);
+function saveHist(){if(cloud){fixIds(history_);sync('history',history_);return true}try{localStorage.setItem(HKEY,JSON.stringify(history_));return true}catch(e){return false}}
 const shrink=src=>new Promise(res=>{
   if(!src)return res('');
   const img=new Image();
@@ -245,18 +380,27 @@ const shrink=src=>new Promise(res=>{
 const day=t=>new Date(t).toLocaleDateString('ko-KR',{year:'numeric',month:'long',day:'numeric',weekday:'short'});
 let receipts={},target=null;
 const dbp=new Promise((ok,no)=>{try{const q=indexedDB.open('order-receipts',1);q.onupgradeneeded=()=>q.result.createObjectStore('r');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)}catch(e){no(e)}});
+dbp.catch(()=>{});
 const done_=tx=>new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=tx.onabort=()=>no(tx.error)});
-async function putReceipt(at){const tx=(await dbp).transaction('r','readwrite');tx.objectStore('r').put(receipts[at],at);await done_(tx)}
+async function putReceipt(at){
+  if(cloud){
+    const r=rec(at),{fs}=cloud,w=[],t={at:Number(at),total:r.total||'',vendor:r.vendor||''},j=stable(t);
+    if(synced.trips.get(String(at))!==j){synced.trips.set(String(at),j);w.push(fs.setDoc(cloud.doc('trips',at),t))}
+    r.photos.forEach((img,n)=>{const id=at+'_'+n;if(!synced.photos.has(id)){synced.photos.add(id);w.push(fs.setDoc(cloud.doc('photos',id),{at:Number(at),n,img}))}});
+    await Promise.all(w);return;
+  }
+  const tx=(await dbp).transaction('r','readwrite');tx.objectStore('r').put(receipts[at],at);await done_(tx)}
 async function loadReceipts(){
+  if(cloud||(FB_CONFIG&&storeId))return;
   const tx=(await dbp).transaction('r','readonly'),q=tx.objectStore('r').openCursor();
   q.onsuccess=()=>{const c=q.result;if(c){receipts[c.key]=c.value;c.continue()}};
   await done_(tx);
 }
 const rec=at=>receipts[at]||(receipts[at]={photos:[],total:''});
 async function addReceipt(at,source,w,h){
-  const k=Math.min(1,1600/Math.max(w,h)),c=el('canvas',{width:w*k,height:h*k});
+  const k=Math.min(1,(cloud?1200:1600)/Math.max(w,h)),c=el('canvas',{width:w*k,height:h*k});
   c.getContext('2d').drawImage(source,0,0,c.width,c.height);
-  rec(at).photos.push(c.toDataURL('image/jpeg',.75));
+  rec(at).photos.push(c.toDataURL('image/jpeg',cloud?.7:.75));
   try{await putReceipt(at);say('영수증을 붙였어요.')}catch(e){rec(at).photos.pop();say('영수증을 저장하지 못했어요.');renderHist();return}
   renderHist();
   if(!rec(at).total)readTotal(at,c.toDataURL('image/jpeg',.9));
@@ -309,7 +453,8 @@ function tripBox(at){
     x.onclick=async()=>{
       if(!sure){sure=true;x.textContent='정말 삭제? 한 번 더';return}
       history_=history_.filter(h=>h.at!==at);saveHist();delete receipts[at];
-      try{const tx=(await dbp).transaction('r','readwrite');tx.objectStore('r').delete(at);await done_(tx)}catch(e){}
+      if(cloud){const {fs}=cloud;fs.deleteDoc(cloud.doc('trips',at)).catch(cloudFail);synced.trips.delete(String(at));[...synced.photos].filter(id=>id.startsWith(at+'_')).forEach(id=>{synced.photos.delete(id);fs.deleteDoc(cloud.doc('photos',id)).catch(cloudFail)})}
+      else try{const tx=(await dbp).transaction('r','readwrite');tx.objectStore('r').delete(at);await done_(tx)}catch(e){}
       renderHist();
     };
     box.append(x);
@@ -339,7 +484,7 @@ function renderHist(){
     const li=el('li'),info=el('div',{className:'info'});
     info.append(el('strong',{textContent:(h.name||'(이름 없음)')+' · '+h.qty+'개'}));
     info.append(el('p',{textContent:[when(h.boughtAt||h.at),h.by,h.store].filter(Boolean).join(' · ')}));
-    const again=el('button',{className:'s',textContent:'다시 담기',onclick:()=>{items.unshift({img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요.')}});
+    const again=el('button',{className:'s',textContent:'다시 담기',onclick:()=>{items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요.')}});
     const row=el('div',{className:'row'});row.append(again);info.append(row);
     li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
     ul.append(li);
@@ -375,7 +520,7 @@ $('clear').onclick=async()=>{
   if(!armed){armed=true;$('clear').textContent='기록으로 옮길까요? 한 번 더 누르세요';setTimeout(()=>{armed=false;$('clear').textContent=label},4000);return}
   armed=false;moving=true;if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();$('clear').textContent=label;
   const done=items.filter(it=>it.done),at=Date.now();
-  const recs=await Promise.all(done.map(async it=>({img:await shrink(it.img),name:it.name,qty:it.qty,at,by:it.by||'',store:it.store||'',boughtAt:it.boughtAt||at})));
+  const recs=await Promise.all(done.map(async it=>({id:newId(),img:await shrink(it.img),name:it.name,qty:it.qty,at,by:it.by||'',store:it.store||'',boughtAt:it.boughtAt||at})));
   const before=history_;
   history_=recs.concat(history_);
   if(saveHist()){items=items.filter(it=>!done.includes(it));save();say('산 것을 지난 기록으로 옮겼어요.')}
@@ -385,6 +530,12 @@ $('clear').onclick=async()=>{
 renderHist();
 loadReceipts().then(renderHist).catch(()=>say('이 브라우저에서는 영수증을 저장할 수 없어요.'));
 render();
+shareBar();
+if(FB_CONFIG&&storeId){
+  put(SKEY,storeId);
+  if(!location.hash.includes('s='))history.replaceState(null,'','#s='+storeId);
+  connect(false).then(shareBar).catch(e=>{console.warn(e);cloud=null;shareBar();say('공유 목록에 연결하지 못했어요. 인터넷을 확인하고 새로고침해 주세요.')});
+}
 </script>
 </body>
 </html>
