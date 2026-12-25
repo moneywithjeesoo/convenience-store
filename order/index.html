@@ -134,7 +134,7 @@ const put=(k,v)=>{try{localStorage.setItem(k,v)}catch(e){}};
 
 /* ===== 함께 쓰기 (Firebase Firestore, 무료 Spark 요금제) ===== */
 // 지수님 Firebase 웹 앱 설정이 들어갈 자리. 비어 있으면 예전처럼 이 폰에만 저장돼요.
-const FB_CONFIG_LIVE=null;
+const FB_CONFIG_LIVE={apiKey:"AIzaSyBZNnn2H1qm0skEpIQPViHvqAwtZ9miZeo",authDomain:"jeesoo-store.firebaseapp.com",projectId:"jeesoo-store",storageBucket:"jeesoo-store.firebasestorage.app",messagingSenderId:"391599360653",appId:"1:391599360653:web:807090bd45121f93fe70c4"};
 const FB_TEST=window.__FB_TEST||null;
 const FB_CONFIG=FB_TEST?FB_TEST.config:FB_CONFIG_LIVE;
 const FB_VER='11.10.0';
@@ -178,6 +178,7 @@ async function connect(upload){
   if(FB_TEST&&FB_TEST.emu)fs.connectFirestoreEmulator(db,FB_TEST.emu[0],FB_TEST.emu[1]);
   cloud={fs,db,doc:(c,id)=>fs.doc(db,'stores',storeId,c,String(id)),col:c=>fs.collection(db,'stores',storeId,c)};
   if(upload){
+    await fs.getDocsFromServer(cloud.col('items')).catch(e=>{cloud=null;throw e});
     fixIds(items);fixIds(history_);save();saveHist();
     for(const at of Object.keys(receipts))await putReceipt(Number(at)).catch(cloudFail);
   }else{items=[];history_=[];receipts={}}
@@ -243,7 +244,7 @@ async function startShare(){
   const abc='ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789',r=new Uint32Array(28);
   crypto.getRandomValues(r);storeId=[...r].map(n=>abc[n%abc.length]).join('');
   try{await connect(true);put(SKEY,storeId);history.replaceState(null,'','#s='+storeId);say('공유를 시작했어요. 이제 직원에게 링크를 보내세요.')}
-  catch(e){console.warn(e);cloud=null;storeId='';say('공유를 시작하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.')}
+  catch(e){console.warn(e);cloud=null;storeId='';say(e&&e.code==='permission-denied'?'공유를 시작하지 못했어요. Firebase의 Firestore 규칙이 아직 안 들어간 것 같아요.':'공유를 시작하지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.')}
   starting=false;shareBar();
 }
 async function sendLink(){
