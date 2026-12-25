@@ -80,6 +80,22 @@ h1{font-size:30px;margin:0 0 4px}
 #sharebar button.main{background:var(--main);color:var(--bg)}
 #dayrow input{flex:1;min-width:150px;height:44px;font:inherit;padding:0 8px;border:1px solid var(--line);border-radius:10px;background:var(--card);color:inherit}
 #hsum{margin-top:8px;font-weight:700;color:var(--ink)}
+li.trip{padding:4px 12px;margin:14px 0 6px}
+.thead{display:block;width:100%;min-height:44px;text-align:left;border:0;background:transparent;color:inherit;font:700 17px system-ui,sans-serif;padding:6px 0;cursor:pointer}
+li.rec{align-items:center;gap:10px;padding:4px 8px;margin:0 0 6px 12px;flex-wrap:wrap}
+li.rec img,li.rec .noimg{width:36px;height:36px;border-radius:6px;font-size:18px;border-width:1px}
+.line{flex:1;min-width:0;min-height:40px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:left;border:0;background:transparent;color:inherit;font:16px system-ui,sans-serif;padding:0;cursor:pointer}
+li.rec .row{width:100%;margin-top:4px}
+#print{display:none}
+@media print{
+  body>*:not(#print){display:none!important}
+  #print{display:block;color:#000;font:12px/1.4 system-ui,sans-serif}
+  #print h1{font-size:18px;margin:0 0 4px}
+  #print table{width:100%;border-collapse:collapse;margin-top:8px}
+  #print th,#print td{border-bottom:1px solid #ccc;padding:4px 6px;text-align:left;vertical-align:middle}
+  #print tr.first td{border-top:2px solid #333}
+  #print img{width:36px;height:36px;object-fit:cover;border-radius:4px}
+}
 </style>
 </head>
 <body>
@@ -110,10 +126,12 @@ h1{font-size:30px;margin:0 0 4px}
 <button class="big plain" id="vendor">🚚 업체 납품 영수증 · Vendor receipt</button>
 <ul id="histlist"></ul>
 <input id="rfile" type="file" accept="image/*" hidden>
-<button class="big plain" id="csv">파일로 저장 (엑셀용) · Save file (Excel)</button>
+<button class="big plain" id="csv">📊 엑셀로 저장 · Save as Excel</button>
+<button class="big plain" id="pdf">📄 한눈에 보기 PDF · Save as PDF</button>
 <button class="big plain" id="wipehist">🗑 기록 전부 지우기 · Clear all records</button>
 </section>
 </main>
+<div id="print"></div>
 <nav class="nav"><button id="buytab" class="on">🛒 살 것 · To buy</button><button id="histbtn">📁 기록 · Records</button></nav>
 <div id="cam" hidden>
 <video id="video" playsinline autoplay muted></video>
@@ -147,6 +165,7 @@ const FB_CONFIG=FB_TEST?FB_TEST.config:FB_CONFIG_LIVE;
 const FB_VER='11.10.0';
 const SKEY='order-store';
 let cloud=null,cloudOnline=false;
+let isOwner=true,ownerKnown=false,ownerExists=false;const OKEY='order-owner-key-';
 const synced={items:new Map(),history:new Map(),trips:new Map(),photos:new Set()};
 const stable=o=>JSON.stringify(o,Object.keys(o).sort());
 const plain=o=>JSON.parse(JSON.stringify(o));
@@ -184,12 +203,14 @@ async function connect(upload){
   else try{db=fs.initializeFirestore(a,{localCache:fs.persistentLocalCache({tabManager:fs.persistentMultipleTabManager()})})}catch(e){db=fs.getFirestore(a)}
   if(FB_TEST&&FB_TEST.emu)fs.connectFirestoreEmulator(db,FB_TEST.emu[0],FB_TEST.emu[1]);
   cloud={fs,db,doc:(c,id)=>fs.doc(db,'stores',storeId,c,String(id)),col:c=>fs.collection(db,'stores',storeId,c)};
+  isOwner=false;ownerKnown=false;
   if(upload){
     await fs.getDocsFromServer(cloud.col('items')).catch(e=>{cloud=null;throw e});
     fixIds(items);fixIds(history_);save();saveHist();
     for(const at of Object.keys(receipts))await putReceipt(Number(at)).catch(cloudFail);
   }else{items=[];history_=[];receipts={}}
   listen();
+  if(upload){ownerKnown=true;ownerExists=false;await claimOwner()}else checkOwner();
 }
 let firstItems=true,subs=[],relT=0;
 function relisten(e){
@@ -221,7 +242,7 @@ function listen(){
     renderSafe();
   },relisten));
   subs.push(fs.onSnapshot(fs.query(cloud.col('trips'),fs.orderBy('at','desc'),fs.limit(200)),snap=>{
-    snap.docs.forEach(s=>{const d=s.data(),r=rec(d.at);r.total=d.total||'';r.vendor=d.vendor||'';synced.trips.set(String(d.at),stable(d))});
+    snap.docs.forEach(s=>{if(s.id==='_owner'){evalOwner(s.data());return}const d=s.data(),r=rec(d.at);r.total=d.total||'';r.vendor=d.vendor||'';synced.trips.set(String(d.at),stable(d))});
     renderSafe();
   },relisten));
   subs.push(fs.onSnapshot(fs.query(cloud.col('photos'),fs.orderBy('at','desc'),fs.limit(300)),snap=>{
@@ -232,6 +253,23 @@ function listen(){
   },relisten));
 }
 const buzz=strong=>{try{navigator.vibrate&&navigator.vibrate(strong?[300,100,300]:150)}catch(e){}};
+async function hashKey(k){try{const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(k));return [...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}catch(e){return 'p:'+k}}
+async function evalOwner(d){
+  ownerExists=!!(d&&d.hash);const mine=get(OKEY+storeId);
+  const v=ownerExists&&!!mine&&d.hash===await hashKey(mine);
+  const changed=v!==isOwner||!ownerKnown;isOwner=v;ownerKnown=true;
+  if(changed){shareBar();renderSafe()}
+}
+async function checkOwner(){
+  try{const snap=await cloud.fs.getDoc(cloud.doc('trips','_owner'));await evalOwner(snap.exists()?snap.data():null)}
+  catch(e){console.warn(e)}
+}
+async function claimOwner(){
+  if(!cloud||ownerExists)return;
+  const k=newId()+newId()+newId();put(OKEY+storeId,k);
+  try{await cloud.fs.setDoc(cloud.doc('trips','_owner'),{at:0,owner:true,hash:await hashKey(k)});await checkOwner();say('이 폰이 사장님 폰이 됐어요. 저장·지우기는 이 폰에서만 돼요. (Owner phone set)')}
+  catch(e){cloudFail(e)}
+}
 function shareBar(){
   const b=$('sharebar');
   if(!FB_CONFIG){b.hidden=true;return}
@@ -242,6 +280,8 @@ function shareBar(){
     return;
   }
   if(!cloudOnline)b.className='off';
+  if(ownerKnown&&!ownerExists)b.append(el('button',{className:'main',textContent:'👑 이 폰을 사장님 폰으로 정하기 · Make this the owner phone',onclick:claimOwner}));
+  if(isOwner)b.append(el('div',{textContent:'👑 사장님 폰 · Owner phone (저장·지우기 가능)'}));
   b.append(el('div',{textContent:cloudOnline?'👥 함께 쓰는 중 · 실시간 연결됨 · Shared, live':'📴 인터넷 연결을 기다리는 중 · Waiting for internet, will sync automatically'}),
     el('button',{textContent:'🔗 직원에게 링크 보내기 · Send link to staff',onclick:sendLink}));
 }
@@ -304,7 +344,7 @@ function render(){
         btn(it.urgent?'급함 해제 · Not urgent':'🔴 급함 Urgent',()=>{it.urgent=!it.urgent;save();render()}),
         btn(isTob(it)?'담배 아님 · Not tobacco':'🚬 담배 Tobacco',()=>{it.tob=!isTob(it);save();render()}),
         btn('📷 다시 찍기 · Retake',()=>{photoFor=it;openCam()}),
-        btn('삭제 Delete',()=>{items.splice(items.indexOf(it),1);open_=null;save();render()},'del'),
+        isOwner?btn('삭제 Delete',()=>{items.splice(items.indexOf(it),1);open_=null;save();render()},'del'):'',
         btn('완료 Done',()=>{open_=null;render()}));
       li.append(row);
       if(it.done&&it.store)li.append(shopRow(it));
@@ -314,7 +354,7 @@ function render(){
   $('empty').hidden=items.length>0;
   const left=items.filter(it=>!it.done).length;
   $('count_left').textContent=left?'살 것 '+left+'개 · '+left+' to buy':items.length?'다 샀어요 · All bought 🎉':'살 것 없음 · Nothing to buy';
-  $('actions').hidden=items.length===0;
+  $('actions').hidden=items.length===0;$('wipe').hidden=!isOwner;
   $('out').hidden=true;
 }
 function addPhoto(source,w,h,to){
@@ -449,33 +489,28 @@ function sureBtn(label,fn){
   b.onclick=()=>{if(!armed){armed=true;b.textContent='한 번 더 · Tap again';setTimeout(()=>{armed=false;b.textContent=label},4000);return}fn()};
   return b;
 }
+let openTrip=null,openRec=null;
+const hm=t=>new Date(t).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'});
+const md=t=>new Date(t).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric',weekday:'short'});
 function tripBox(at){
-  const box=el('li',{className:'trip'});
-  const isV=history_.some(h=>h.at===at&&h.vendor);
-  box.append(el('h2',{textContent:(isV?'🚚 업체 납품 · ':'')+day(at)+' '+new Date(at).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'})}));
+  const box=el('li',{className:'trip'}),r=rec(at),isV=history_.some(h=>h.at===at&&h.vendor),open=openTrip===at;
+  const head=[(open?'▾ ':'▸ ')+(isV?'🚚 '+(r.vendor||'업체 납품 Vendor'):'🛒')+' '+md(at)+' '+hm(at),r.total?'$'+r.total:'',r.photos.length?'🧾'+r.photos.length:''].filter(Boolean).join(' · ');
+  box.append(el('button',{className:'thead',textContent:head,onclick:()=>{openTrip=open?null:at;renderHist()}}));
+  if(!open)return box;
   if(isV){
-    const who=el('input',{type:'text',placeholder:'업체 이름 · Vendor name',value:rec(at).vendor||''});
+    const who=el('input',{type:'text',placeholder:'업체 이름 · Vendor name',value:r.vendor||''});
     who.onchange=async()=>{rec(at).vendor=who.value;try{await putReceipt(at)}catch(e){say('업체 이름을 저장하지 못했어요.')}};
     box.append(who);
   }
-  const total=el('input',{type:'text',inputMode:'decimal',placeholder:'총액 · Total $',value:rec(at).total});
+  const total=el('input',{type:'text',inputMode:'decimal',placeholder:'총액 · Total $',value:r.total});
   total.onchange=async()=>{rec(at).total=total.value;rec(at).note='';try{await putReceipt(at)}catch(e){say('총액을 저장하지 못했어요.')}};
   const row=el('div',{className:'row'});
   row.append(el('button',{className:'s',textContent:'🧾 영수증 찍기 · Receipt photo',onclick:()=>{target=at;shots=0;$('count').textContent='영수증 전체가 보이게 찍으세요';openCam()}}),
     el('button',{className:'s',textContent:'사진첩에서 · From gallery',onclick:()=>{target=at;$('rfile').click()}}));
+  if(isV&&isOwner)row.append(sureBtn('이 납품 기록 삭제 · Delete',async()=>{history_=history_.filter(h=>h.at!==at);saveHist();await dropTrip(at);renderHist()}));
   box.append(total,row);
-  if(rec(at).note)box.append(el('p',{textContent:rec(at).note}));
-  if(isV){
-    let sure=false;
-    const x=el('button',{className:'s',textContent:'이 납품 기록 삭제 · Delete'});
-    x.onclick=async()=>{
-      if(!sure){sure=true;x.textContent='정말 삭제? 한 번 더 · Tap again';return}
-      history_=history_.filter(h=>h.at!==at);saveHist();await dropTrip(at);
-      renderHist();
-    };
-    box.append(x);
-  }
-  rec(at).photos.forEach((src,n)=>{
+  if(r.note)box.append(el('p',{textContent:r.note}));
+  r.photos.forEach((src,n)=>{
     const a=el('a',{href:src,download:'receipt-'+stamp(at)+'-'+(n+1)+'.jpg',className:'rcpt'});
     a.append(el('img',{src,alt:'영수증 '+(n+1)}),el('span',{textContent:'눌러서 저장 · Save'}));
     box.append(a);
@@ -492,7 +527,7 @@ $('rfile').onchange=e=>{
 };
 function renderHist(){
   const ul=$('histlist');ul.textContent='';
-  $('csv').hidden=!history_.length;$('wipehist').hidden=!history_.length;
+  $('csv').hidden=!history_.length||!isOwner;$('pdf').hidden=!history_.length||!isOwner;$('wipehist').hidden=!history_.length||!isOwner;
   const V=view(),sel=$('hday').value;
   const ats=[...new Set(V.map(h=>h.at))],sum=ats.reduce((t,at)=>t+(parseFloat(String(rec(at).total).replace(/[^0-9.]/g,''))||0),0);
   $('hsum').textContent=(sel?ymdLabel(sel)+' · ':'전체 · All · ')+V.filter(h=>!h.vendor).length+'개 품목 items'+(sum?' · 총액 Total $'+sum.toFixed(2):'');
@@ -500,13 +535,15 @@ function renderHist(){
   V.forEach(h=>{
     if(h.at!==last){last=h.at;ul.append(tripBox(h.at))}
     if(h.vendor)return;
-    const li=el('li'),info=el('div',{className:'info'});
-    info.append(el('strong',{textContent:(h.name||'(이름 없음)')+' · '+h.qty+'개'}));
-    info.append(el('p',{textContent:[when(h.boughtAt||h.at),h.by,h.store].filter(Boolean).join(' · ')}));
-    const again=el('button',{className:'s',textContent:'다시 담기 · Add again',onclick:()=>{items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요. (Added again)')}});
-    const del=sureBtn('삭제 · Delete',async()=>{history_=history_.filter(x=>x!==h);saveHist();if(!history_.some(x=>x.at===h.at))await dropTrip(h.at);renderHist();say('기록을 지웠어요. (Deleted)')});
-    const row=el('div',{className:'row'});row.append(again,del);info.append(row);
-    li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}),info);
+    const open=openRec===h.id,li=el('li',{className:'rec'+(open?' open':'')});
+    li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}));
+    li.append(el('button',{className:'line',textContent:[(h.name||'(이름 없음)')+(h.qty>1?' ×'+h.qty:''),h.by,h.store,hm(h.boughtAt||h.at)].filter(Boolean).join(' · '),onclick:()=>{openRec=open?null:h.id;renderHist()}}));
+    if(open){
+      const row=el('div',{className:'row'});
+      row.append(el('button',{className:'s',textContent:'다시 담기 · Add again',onclick:()=>{items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요. (Added again)')}}));
+      if(isOwner)row.append(sureBtn('삭제 · Delete',async()=>{history_=history_.filter(x=>x!==h);saveHist();if(!history_.some(x=>x.at===h.at))await dropTrip(h.at);renderHist();say('기록을 지웠어요. (Deleted)')}));
+      li.append(row);
+    }
     ul.append(li);
   });
   if(!V.length)ul.append(el('p',{textContent:sel?'이 날은 기록이 없어요. · No records on this day.':'아직 기록이 없어요. · No records yet.'}));
@@ -529,16 +566,55 @@ function show(h){$('hist').hidden=!h;$('buy').hidden=h;$('histbtn').className=h?
 $('histbtn').onclick=()=>show(true);
 $('buytab').onclick=()=>show(false);
 if(location.hash==='#hist')show(true);
-$('csv').onclick=()=>{
-  const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
-  const p2=n=>String(n).padStart(2,'0');
-  const date=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
-  const time=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
-  const rows=[['날짜','시간','상품','수량','총액(장보기 1회)','영수증 사진 수','업체','산 사람','산 가게']].concat(view().map((h,i,H)=>{const first=i===0||H[i-1].at!==h.at,r=rec(h.at);return[date(h.boughtAt||h.at),time(h.boughtAt||h.at),h.vendor?'(업체 납품)':h.name||'(이름 없음)',h.qty,first?r.total:'',first?r.photos.length:'',r.vendor||'',h.by||'',h.store||'']}));
-  const blob=new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'});
-  const a=el('a',{href:URL.createObjectURL(blob),download:'order-history-'+date(Date.now())+'.csv'});
+const p2=n=>String(n).padStart(2,'0');
+const dstr=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate())};
+const tstr=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
+const money=v=>{const n=parseFloat(String(v||'').replace(/[^0-9.]/g,''));return isNaN(n)?'':n};
+function exportRows(){
+  return [['날짜 Date','시간 Time','상품 Item','수량 Qty','총액 Total (장보기 1회)','영수증 Receipts','업체 Vendor','산 사람 By','산 가게 Store']].concat(view().map((h,i,H)=>{const first=i===0||H[i-1].at!==h.at,r=rec(h.at);return[dstr(h.boughtAt||h.at),tstr(h.boughtAt||h.at),h.vendor?'(업체 납품 Vendor)':h.name||'(이름 없음)',h.qty,first?money(r.total):'',first?r.photos.length:'',r.vendor||'',h.by||'',h.store||'']}));
+}
+function saveBlob(blob,name){
+  const a=el('a',{href:URL.createObjectURL(blob),download:name});
   document.body.append(a);a.click();a.remove();
   setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+}
+function saveCsv(rows){
+  const cell=v=>{let t=String(v);if(/^[=+\-@]/.test(t))t="'"+t;return '"'+t.replace(/"/g,'""')+'"'};
+  saveBlob(new Blob(['\ufeff'+rows.map(r=>r.map(cell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'order-history-'+dstr(Date.now())+'.csv');
+}
+let xlsxLib;
+const loadXlsx=()=>xlsxLib||(xlsxLib=new Promise((ok,no)=>{const t=el('script',{src:'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'});t.onload=ok;t.onerror=()=>{xlsxLib=null;t.remove();no()};document.head.append(t)}));
+$('csv').onclick=async()=>{
+  if(!isOwner)return;
+  const rows=exportRows();
+  try{
+    say('엑셀 파일 만드는 중... (Making Excel file)');
+    await loadXlsx();
+    const ws=XLSX.utils.aoa_to_sheet(rows);
+    ws['!cols']=[{wch:11},{wch:7},{wch:24},{wch:6},{wch:12},{wch:9},{wch:14},{wch:10},{wch:12}];
+    const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Orders');
+    XLSX.writeFile(wb,'order-history-'+($('hday').value||dstr(Date.now()))+'.xlsx');
+    say('엑셀 파일을 저장했어요. (Excel saved)');
+  }catch(e){saveCsv(rows);say('엑셀 대신 CSV 파일로 저장했어요. 엑셀에서 열 수 있어요. (Saved as CSV)')}
+};
+$('pdf').onclick=()=>{
+  if(!isOwner)return;
+  const V=view(),box=$('print');box.textContent='';
+  box.append(el('h1',{textContent:'가게 발주 기록 · Order records'}),el('p',{textContent:$('hsum').textContent}));
+  const tb=el('table'),hr=el('tr');
+  ['','날짜 Date','상품 Item','수량 Qty','산 사람 By','가게 Store','총액 Total'].forEach(t=>hr.append(el('th',{textContent:t})));
+  tb.append(hr);
+  V.forEach((h,i)=>{
+    const first=i===0||V[i-1].at!==h.at,r=rec(h.at),tr=el('tr',{className:first?'first':''}),pic=el('td');
+    if(h.img)pic.append(el('img',{src:h.img,alt:''}));
+    tr.append(pic);
+    [md(h.boughtAt||h.at)+' '+hm(h.boughtAt||h.at),h.vendor?'🚚 '+(r.vendor||'업체 납품 Vendor'):(h.name||'(이름 없음)'),h.vendor?'':h.qty,h.by||'',h.store||'',first&&r.total?'$'+r.total:''].forEach(t=>tr.append(el('td',{textContent:t})));
+    tb.append(tr);
+  });
+  box.append(tb);
+  if(!V.length)box.append(el('p',{textContent:'기록이 없어요. · No records.'}));
+  say('인쇄 화면에서 "PDF로 저장"을 고르세요. (Choose Save as PDF)');
+  setTimeout(()=>window.print(),100);
 };
 let armed=false,moving=false;
 $('clear').onclick=async()=>{
@@ -557,7 +633,7 @@ $('clear').onclick=async()=>{
 };
 let wipeHArmed=false;
 $('wipehist').onclick=async()=>{
-  if(!history_.length)return;
+  if(!history_.length||!isOwner)return;
   if(!wipeHArmed){wipeHArmed=true;$('wipehist').textContent='영수증까지 전부 지워져요. 한 번 더 · Tap again';setTimeout(()=>{wipeHArmed=false;$('wipehist').textContent='🗑 기록 전부 지우기 · Clear all records'},4000);return}
   wipeHArmed=false;$('wipehist').textContent='🗑 기록 전부 지우기 · Clear all records';
   const ats=[...new Set(history_.map(h=>h.at).concat(Object.keys(receipts).map(Number)))];
@@ -566,7 +642,7 @@ $('wipehist').onclick=async()=>{
 };
 let wipeArmed=false;
 $('wipe').onclick=()=>{
-  if(!items.length)return;
+  if(!items.length||!isOwner)return;
   if(!wipeArmed){wipeArmed=true;$('wipe').textContent='사진까지 전부 지워져요. 한 번 더 누르세요 · Tap again to delete all';setTimeout(()=>{wipeArmed=false;$('wipe').textContent='🗑 목록 전부 지우기 · Clear all'},4000);return}
   wipeArmed=false;$('wipe').textContent='🗑 목록 전부 지우기 · Clear all';
   items=[];open_=null;photoFor=null;save();render();say(cloud?'목록을 다 지웠어요. 함께 쓰는 폰에서도 지워져요. (List cleared.)':'목록을 다 지웠어요. (List cleared.)');
