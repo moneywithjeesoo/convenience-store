@@ -630,7 +630,7 @@ async function openCam(){
   }
   opening=false;
 }
-$('shoot').onclick=()=>{photoFor=null;target=null;shots=0;$('count').textContent='';openCam()};
+$('shoot').onclick=()=>{photoFor=null;target=null;shots=0;const c=filt==='tob'||filt==='groc'?filt:catSel;$('count').textContent=(c==='tob'?'🚬 토바코로 들어가요 · To Tobacco':'🛒 식품·잡화로 들어가요 · To Grocery')+(detector?' · 바코드도 읽어요':'');openCam()};
 $('flip').onclick=()=>{facing=facing==='environment'?'user':'environment';openCam()};
 $('snap').onclick=()=>{
   const v=$('video');
