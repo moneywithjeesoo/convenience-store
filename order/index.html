@@ -100,6 +100,9 @@ li.rec .row{width:100%;margin-top:4px}
 .qrow b{min-width:80px;text-align:center;font-size:19px}
 .qrow button{min-width:52px;font-size:22px}
 li.isnew{border:3px solid #2563eb}
+li.just{animation:justpop 1.2s ease-out 2;border:4px solid #16a34a!important;background:#dcfce7}
+@media (prefers-color-scheme:dark){li.just{background:#14532d}}
+@keyframes justpop{0%{transform:scale(.96)}40%{transform:scale(1.02)}100%{transform:scale(1)}}
 </style>
 </head>
 <body>
@@ -327,7 +330,7 @@ function render(){
   const NEWMS=3*3600e3,isNew=it=>!it.done&&it.at&&Date.now()-it.at<NEWMS;
   const rank=it=>it.done?4:isNew(it)?(it.urgent?0:1):it.urgent?2:3;
   [...items].sort((a,b)=>rank(a)-rank(b)||(b.at||0)-(a.at||0)).forEach(it=>{
-    const li=el('li',{className:'item'+(it.done?' done':it.urgent?' urgent':isNew(it)?' isnew':'')}),head=el('div',{className:'head'}),mid=el('div',{className:'mid'});
+    const li=el('li',{className:'item'+(it.done?' done':it.urgent?' urgent':isNew(it)?' isnew':'')+(it.id===justAdded?' just':'')}),head=el('div',{className:'head'}),mid=el('div',{className:'mid'});
     const toggle=()=>{open_=open_===it?null:it;render()};
     const pic=el('button',{className:'pic',onclick:()=>{if(it.img)toggle();else{photoFor=it;openCam()}}});
     pic.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('span',{textContent:'📷 사진 Photo'}));
@@ -407,8 +410,12 @@ $('snap').onclick=()=>{
   if(target){const at=target;target=null;addReceipt(at,v,v.videoWidth,v.videoHeight);stopCam();return}
   if(photoFor){addPhoto(v,v.videoWidth,v.videoHeight,photoFor);photoFor=null;stopCam();return}
   addPhoto(v,v.videoWidth,v.videoHeight);
-  $('count').textContent=++shots+'개 찍음 · taken';
+  justAdded=items[0]&&items[0].id;stopCam();show(false);render();
+  say('✅ 사진 올라갔어요 · Photo added — 더 찍으려면 📷 사진 찍기 · Tap Take photo for more');
+  buzz(false);scrollTo(0,0);
+  clearTimeout(justT);justT=setTimeout(()=>{justAdded=null;renderSafe()},6000);
 };
+let justAdded=null,justT=0;
 $('close').onclick=()=>{photoFor=null;target=null;stopCam()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam()});
 $('addname').onclick=()=>{
