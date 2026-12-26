@@ -97,8 +97,8 @@ li.rec .row{width:100%;margin-top:4px}
   #print img{width:36px;height:36px;object-fit:cover;border-radius:4px}
 }
 .qrow{display:flex;align-items:center;gap:10px;margin:4px 0}
-.qrow b{min-width:80px;text-align:center;font-size:19px}
-.qrow button{min-width:52px;font-size:22px}
+.qrow b{min-width:0;flex:1;text-align:center;font-size:18px;white-space:nowrap}
+.qrow button{min-width:48px;flex:none;font-size:22px}
 li.isnew{border:3px solid #2563eb}
 li.just{animation:justpop 1.2s ease-out 2;border:4px solid #16a34a!important;background:#dcfce7}
 @media (prefers-color-scheme:dark){li.just{background:#14532d}}
@@ -145,9 +145,10 @@ details.more summary::-webkit-details-marker{display:none}
 #sharebar.slim div{flex:1}
 #sharebar.slim button{width:auto;margin:0;min-height:40px;padding:0 12px;font-size:15px}
 #meshow{margin-top:8px;font-size:15px;color:var(--sub);border-color:var(--line)}
-.itemdel{position:absolute;top:6px;right:6px;min-width:40px;min-height:40px;padding:0;font-size:18px}
+.trow{display:flex;flex-wrap:wrap;gap:8px;margin:2px 0}
+.trow button{margin:0;min-height:40px;font-size:15px;padding:0 12px}
 li.item{position:relative}
-.catsw{margin-left:auto;min-height:40px;padding:0 10px;font-size:14px}
+.catsw{white-space:nowrap}
 .catpick{display:flex;gap:10px;margin-top:12px}
 .catpick button{flex:1;min-height:60px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:800 19px system-ui,sans-serif;line-height:1.15;margin:0}
 .catpick button small{font-weight:600;font-size:14px;color:var(--sub)}
@@ -496,12 +497,14 @@ function render(){
       it.done=!it.done;it.by=it.done?get('order-me'):'';it.boughtAt=it.done?Date.now():0;if(!it.done)it.store='';
       say(it.done&&!it.by?'위에 내 이름을 적으면 누가 샀는지 남아요. (Type your name at the top.)':'');save();render()}});
     if(!it.done){
+      const tools=el('div',{className:'trow'});
       const q=el('div',{className:'qrow'}),qb=(t,f,lab)=>{const b=el('button',{className:'s',textContent:t,onclick:f});b.setAttribute('aria-label',lab);return b};
       q.append(qb('−',()=>{it.qty=Math.max(1,(it.qty||1)-1);save();render()},'하나 빼기 · less'),el('b',{textContent:(it.qty||1)+'개 · qty'}),qb('+',()=>{it.qty=(it.qty||1)+1;save();render()},'하나 더 · more'));
-      if(isOwner)q.append(el('button',{className:'s catsw',textContent:isTob(it)?'🛒로 옮기기':'🚬로 옮기기',title:isTob(it)?'식품·잡화로 · To Grocery':'토바코로 · To Tobacco',onclick:e=>{e.stopPropagation();it.tob=!isTob(it);save();render();say(isTob(it)?'🚬 토바코로 옮겼어요 · Moved to Tobacco':'🛒 식품·잡화로 옮겼어요 · Moved to Grocery')}}));
+      if(isOwner)tools.append(el('button',{className:'s catsw',textContent:isTob(it)?'🛒로 옮기기':'🚬로 옮기기',title:isTob(it)?'식품·잡화로 · To Grocery':'토바코로 · To Tobacco',onclick:e=>{e.stopPropagation();it.tob=!isTob(it);save();render();say(isTob(it)?'🚬 토바코로 옮겼어요 · Moved to Tobacco':'🛒 식품·잡화로 옮겼어요 · Moved to Grocery')}}));
       mid.append(q);
+      if(tools.childNodes.length)mid.append(tools);
     }
-    if(isOwner){const d=sureBtn('🗑',()=>{items=items.filter(x=>x!==it);if(open_===it)open_=null;save();render();say('지웠어요. (Deleted)')});d.classList.add('itemdel');d.setAttribute('aria-label','지우기 · Delete');li.append(d)}
+    if(isOwner){const d=sureBtn('🗑 지우기',()=>{items=items.filter(x=>x!==it);if(open_===it)open_=null;save();render();say('지웠어요. (Deleted)')});d.classList.add('itemdel');d.setAttribute('aria-label','지우기 · Delete');(mid.querySelector('.trow')||mid.appendChild(el('div',{className:'trow'}))).append(d)}
     mid.append(buy);
     head.append(pic,mid);li.append(head);
     if(it.done&&!it.store)li.append(el('p',{textContent:'어디서 샀어요? · Where did you buy it?'}),shopRow(it));
@@ -512,6 +515,7 @@ function render(){
       row.append(btn(it.urgent?'급함 해제 · Not urgent':'🔴 급함 Urgent',()=>{it.urgent=!it.urgent;save();render()}),
         btn(isTob(it)?'🛒 식품·잡화로 · Grocery':'🚬 토바코로 · Tobacco',()=>{it.tob=!isTob(it);save();render()}),
         btn('📷 다시 찍기 · Retake',()=>{photoFor=it;openCam()}),
+        it.img?btn('↻ 사진 돌리기 · Rotate',()=>rotateImg(it.img).then(u=>{it.img=u;save();render()})):'',
         isOwner?btn(isFav(it)?'☆ 자주 사는 것에서 빼기 · Unfavorite':'⭐ 자주 사는 것에 추가 · Favorite',()=>toggleFav(it)):'',
         isOwner?btn('삭제 Delete',()=>{items.splice(items.indexOf(it),1);open_=null;save();render()},'del'):'',
         btn('완료 Done',()=>{clearTimeout(saveT);save();open_=null;render()}));
@@ -538,6 +542,10 @@ function addPhoto(source,w,h,to){
 $('file').onchange=e=>{
   const f=e.target.files[0];e.target.value='';
   if(!f)return;
+  if(window.createImageBitmap){createImageBitmap(f,{imageOrientation:'from-image'}).then(b=>{addPhoto(b,b.width,b.height,photoFor);photoFor=null}).catch(()=>viaImg(f));return}
+  viaImg(f);
+};
+function viaImg(f){
   const url=URL.createObjectURL(f),img=new Image();
   img.onload=()=>{addPhoto(img,img.width,img.height,photoFor);photoFor=null;URL.revokeObjectURL(url)};
   img.onerror=()=>{say('이 사진은 열 수 없어요. 다시 찍어 주세요.');URL.revokeObjectURL(url)};
@@ -659,6 +667,7 @@ async function dropTrip(at){
   if(cloud){const {fs}=cloud;fs.deleteDoc(cloud.doc('trips',at)).catch(cloudFail);synced.trips.delete(String(at));[...synced.photos].filter(id=>id.startsWith(at+'_')).forEach(id=>{synced.photos.delete(id);fs.deleteDoc(cloud.doc('photos',id)).catch(cloudFail)})}
   else try{const tx=(await dbp).transaction('r','readwrite');tx.objectStore('r').delete(at);await done_(tx)}catch(e){}
 }
+function rotateImg(src){return new Promise(ok=>{const im=new Image();im.onload=()=>{const c=el('canvas',{width:im.height,height:im.width}),x=c.getContext('2d');x.translate(c.width/2,c.height/2);x.rotate(Math.PI/2);x.drawImage(im,-im.width/2,-im.height/2);ok(c.toDataURL('image/jpeg',.8))};im.onerror=()=>ok(src);im.src=src})}
 function sureBtn(label,fn){
   let armed=false;const b=el('button',{className:'s',textContent:label});
   b.onclick=()=>{if(!armed){armed=true;b.textContent='한 번 더 · Tap again';setTimeout(()=>{armed=false;b.textContent=label},4000);return}fn()};
