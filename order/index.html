@@ -108,6 +108,20 @@ li.rec.picked{border-color:#dc2626;background:rgba(220,38,38,.08)}
 #seldel{border-color:#dc2626;color:#dc2626}
 #vsum{margin-top:8px;font-weight:700;color:var(--ink)}
 .itemdel{align-self:flex-start;border-color:#dc2626!important;color:#dc2626!important;min-height:40px;font-size:15px}
+#favbox h2{margin:14px 0 6px;font-size:17px}#favbox h2 small{font-weight:400;color:var(--sub);font-size:13px}
+#favs{display:flex;gap:10px;overflow-x:auto;padding-bottom:6px;-webkit-overflow-scrolling:touch}
+.fav{position:relative;flex:none;width:96px;border:1px solid var(--line);border-radius:12px;background:var(--card);color:inherit;padding:4px;font:600 13px system-ui,sans-serif;text-align:center;cursor:pointer}
+.fav img,.fav .ph{display:block;width:86px;height:86px;object-fit:cover;border-radius:8px;margin:0 auto 4px}
+.fav .ph{display:grid;place-items:center;font-size:32px;background:var(--bg)}
+.fav span{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fav .x{position:absolute;top:2px;right:2px;width:28px;height:28px;border-radius:50%;border:0;background:rgba(0,0,0,.55);color:#fff;font-size:14px;padding:0}
+.chips{display:flex;gap:8px;overflow-x:auto;margin-top:14px;padding-bottom:4px}
+.chips button{flex:none;min-height:40px;padding:0 14px;border:1px solid var(--main);border-radius:20px;background:transparent;color:var(--main);font:600 15px system-ui,sans-serif}
+.chips button.on{background:var(--main);color:var(--bg)}
+li.sec{display:block;border:0;background:transparent;padding:8px 2px 0;margin:10px 0 4px;font-weight:700;font-size:17px}
+.price{width:140px!important}
+.diff{font-weight:700;margin-top:6px}.diff.bad{color:#dc2626}.diff.ok{color:#16a34a}
+#msum,#vmsum{margin-top:4px;font-weight:700;color:var(--main)}
 </style>
 </head>
 <body>
@@ -117,11 +131,13 @@ li.rec.picked{border-color:#dc2626;background:rgba(220,38,38,.08)}
 <h1 id="count_left">살 것 없음 · Nothing to buy</h1>
 <div id="sharebar" hidden></div>
 <input type="text" id="me" placeholder="내 이름 · My name (처음 한 번만)" aria-label="내 이름 My name">
+<div id="favbox" hidden><h2>⭐ 자주 사는 것 · Favorites <small>(눌러서 담기 · tap to add)</small></h2><div id="favs"></div></div>
 <div class="pair">
 <button class="big" id="shoot"><span>📷</span>사진 찍기<br><small>Take photo</small></button>
 <button class="big plain" id="addname"><span>✏️</span>글로 적기<br><small>Write it</small></button>
 </div>
 <label class="big plain" id="fallback" hidden>사진 고르기 · Choose photo<input id="file" type="file" accept="image/*" capture="environment" hidden></label>
+<div id="chips" class="chips"></div>
 <ul id="list"></ul>
 <p id="empty">발주할 물품 사진 찍거나 적어주기<br>Take a photo or write down items to order</p>
 <div id="actions" hidden>
@@ -135,6 +151,7 @@ li.rec.picked{border-color:#dc2626;background:rgba(220,38,38,.08)}
 <h1>지난 기록 · Records</h1>
 <div class="row" id="dayrow"><button class="s" id="dayprev" aria-label="전날">◀</button><input type="date" id="hday" aria-label="날짜 고르기 · Pick a date"><button class="s" id="daynext" aria-label="다음날">▶</button><button class="s" id="dayall">전체 · All</button></div>
 <p id="hsum"></p>
+<p id="msum"></p>
 <div class="row" id="selrow"><button class="s" id="selmode">☑ 골라서 지우기 · Select to delete</button><button class="s" id="seldel" hidden>선택한 것 지우기</button></div>
 <ul id="histlist"></ul>
 <input id="rfile" type="file" accept="image/*" hidden>
@@ -146,6 +163,7 @@ li.rec.picked{border-color:#dc2626;background:rgba(220,38,38,.08)}
 <h1>업체 납품 · Vendor deliveries</h1>
 <button class="big plain" id="vendor">🚚 납품 영수증 추가 · Add vendor receipt</button>
 <p id="vsum"></p>
+<p id="vmsum"></p>
 <ul id="vendlist"></ul>
 </section>
 </main>
@@ -228,7 +246,8 @@ async function connect(upload){
     await fs.getDocsFromServer(cloud.col('items')).catch(e=>{cloud=null;throw e});
     fixIds(items);fixIds(history_);save();saveHist();
     for(const at of Object.keys(receipts))await putReceipt(Number(at)).catch(cloudFail);
-  }else{items=[];history_=[];receipts={}}
+    for(const f of favs)await fs.setDoc(cloud.doc('trips','_fav_'+f.id),f).catch(cloudFail);
+  }else{items=[];history_=[];receipts={};favs=[]}
   try{localStorage.removeItem(KEY);localStorage.removeItem(HKEY)}catch(e){}
   listen();
   if(upload){ownerKnown=true;ownerExists=false;await claimOwner()}else checkOwner();
@@ -264,8 +283,11 @@ function listen(){
     renderSafe();
   },relisten));
   subs.push(fs.onSnapshot(fs.query(cloud.col('trips'),fs.orderBy('at','desc'),fs.limit(200)),snap=>{
-    snap.docs.forEach(s=>{if(s.id==='_owner'){evalOwner(s.data());return}const d=s.data(),r=rec(d.at);r.total=d.total||'';r.vendor=d.vendor||'';synced.trips.set(String(d.at),stable(d))});
+    snap.docs.forEach(s=>{if(s.id==='_owner'){evalOwner(s.data());return}if(s.id.startsWith('_'))return;const d=s.data(),r=rec(d.at);r.ordered=d.ordered||'';r.total=d.total||'';r.vendor=d.vendor||'';synced.trips.set(String(d.at),stable(d))});
     renderSafe();
+  },relisten));
+  subs.push(fs.onSnapshot(fs.query(cloud.col('trips'),fs.where('fav','==',true)),snap=>{
+    favs=snap.docs.map(d=>d.data()).sort((a,b)=>a.at-b.at);renderSafe();
   },relisten));
   subs.push(fs.onSnapshot(fs.query(cloud.col('photos'),fs.orderBy('at','desc'),fs.limit(300)),snap=>{
     const by={};
@@ -324,25 +346,76 @@ async function sendLink(){
 }
 $('me').value=get('order-me');
 $('me').oninput=()=>put('order-me',$('me').value.trim());
-let shops=['Costco',"Sam's Club"];
-try{shops=JSON.parse(get('order-shops'))||shops}catch(e){}
-function shopRow(it){
+let shops=['Costco',"Sam's Club",'Walmart','Vendor'];
+try{const saved=JSON.parse(get('order-shops'));if(saved)shops=[...new Set(saved.concat(shops))]}catch(e){}
+function shopRow(it,field='store'){
   const row=el('div',{className:'row'});
-  shops.forEach(n=>row.append(el('button',{className:'shop'+(it.store===n?' on':''),textContent:n,onclick:()=>{it.store=n;save();render()}})));
-  const other=el('input',{type:'text',placeholder:'다른 가게 · Other store',value:it.store&&!shops.includes(it.store)?it.store:''});
-  other.setAttribute('aria-label','산 가게');
-  other.onchange=()=>{const n=other.value.trim();it.store=n;if(n&&!shops.includes(n)){shops.push(n);put('order-shops',JSON.stringify(shops))}save();render()};
+  shops.forEach(n=>row.append(el('button',{className:'shop'+(it[field]===n?' on':''),textContent:n,onclick:()=>{it[field]=it[field]===n&&field==='shop'?'':n;save();render()}})));
+  const other=el('input',{type:'text',placeholder:'다른 가게 · Other store',value:it[field]&&!shops.includes(it[field])?it[field]:''});
+  other.setAttribute('aria-label','가게 · Store');
+  other.onchange=()=>{const n=other.value.trim();it[field]=n;if(n&&!shops.includes(n)){shops.push(n);put('order-shops',JSON.stringify(shops))}save();render()};
   row.append(other);
   return row;
 }
 const when=t=>new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'});
 let open_=null,photoFor=null;
-const isTob=it=>it.tob??/담배|marlboro|newport|camel|말보로/i.test(it.name);
+const isTob=it=>it.tob??/담배|베이프|전자담배|시가|vape|juul|elf ?bar|geek ?bar|vuse|njoy|cigar|marlboro|newport|camel|말보로/i.test(it.name||'');
+let filt='all',justAdded=null,justT=0;
+function renderChips(){
+  const box=$('chips');box.textContent='';
+  if(!items.length){box.hidden=true;return}box.hidden=false;
+  const used=[...new Set(items.map(it=>it.shop).filter(Boolean))];
+  const list=[['all','📋 전체']].concat([...new Set(shops.filter(n=>used.includes(n)).concat(used))].map(n=>[n,'🏪 '+n]));
+  list.splice(1,0,['groc','🛒 식품·잡화'],['tob','🚬 토바코']);
+  if(!list.some(c=>c[0]===filt))filt='all';
+  list.forEach(([k,t])=>{const n=items.filter(it=>!it.done&&(k==='all'||(k==='tob'?isTob(it):k==='groc'?!isTob(it):it.shop===k))).length;box.append(el('button',{className:filt===k?'on':'',textContent:t+' '+n,onclick:()=>{filt=k;render()}}))});
+}
+const FKEY='order-favs';
+let favs=[];try{favs=JSON.parse(get(FKEY))||[]}catch(e){}
+const nk=n=>(n||'').trim().toLowerCase();
+const isFav=it=>favs.some(f=>(it.name&&nk(f.name)===nk(it.name))||(f.img&&f.img===it.img));
+async function toggleFav(it){
+  if(!isOwner)return;
+  clearTimeout(saveT);save();
+  const f=favs.find(f=>(it.name&&nk(f.name)===nk(it.name))||(f.img&&f.img===it.img));
+  if(f){favs=favs.filter(x=>x!==f);if(cloud)cloud.fs.deleteDoc(cloud.doc('trips','_fav_'+f.id)).catch(cloudFail);say('자주 사는 것에서 뺐어요. (Removed from favorites)')}
+  else{const img=await shrink(it.img);const nf={id:newId(),at:Date.now(),fav:true,name:it.name||'',img,tob:isTob(it),shop:it.shop||''};favs.push(nf);if(cloud)cloud.fs.setDoc(cloud.doc('trips','_fav_'+nf.id),nf).catch(cloudFail);say('⭐ 자주 사는 것에 넣었어요. (Added to favorites)')}
+  if(!cloud)put(FKEY,JSON.stringify(favs));
+  render();
+}
+function freqItems(){
+  const m=new Map();
+  history_.forEach(h=>{if(h.vendor||!h.name)return;const k=nk(h.name);const e=m.get(k)||{name:h.name,img:'',n:0,tob:h.tob,shop:''};e.n++;if(!e.img&&h.img)e.img=h.img;m.set(k,e)});
+  return [...m.values()].filter(e=>e.n>=2&&!favs.some(f=>nk(f.name)===nk(e.name))).sort((a,b)=>b.n-a.n).slice(0,8);
+}
+function addFrom(f){
+  const ex=f.name&&items.find(it=>!it.done&&nk(it.name)===nk(f.name));
+  if(ex){ex.qty=(ex.qty||1)+1;justAdded=ex.id}
+  else{const it={id:newId(),at:Date.now(),addedBy:get('order-me'),img:f.img||'',name:f.name||'',qty:1,shop:f.shop||''};if(f.tob)it.tob=true;items.unshift(it);justAdded=it.id}
+  save();filt='all';render();say('➕ 담았어요 · Added: '+(f.name||'사진 상품'));
+  clearTimeout(justT);justT=setTimeout(()=>{justAdded=null;renderSafe()},4000);
+}
+function renderFavs(){
+  const box=$('favs');box.textContent='';
+  const all=favs.map(f=>({...f,pinned:true})).concat(freqItems());
+  $('favbox').hidden=!all.length;
+  all.forEach(f=>{
+    const b=el('button',{className:'fav',onclick:()=>addFrom(f)});
+    b.append(f.img?el('img',{src:f.img,alt:''}):el('div',{className:'ph',textContent:f.tob?'🚬':'🛒'}),el('span',{textContent:(f.pinned?'⭐':'')+(f.name||'사진 상품')}));
+    if(f.pinned&&isOwner){const x=el('button',{className:'x',textContent:'✕'});x.setAttribute('aria-label','빼기 · Remove');let armed=false;x.onclick=e=>{e.stopPropagation();if(!armed){armed=true;x.textContent='?';setTimeout(()=>{armed=false;x.textContent='✕'},3000);return}favs=favs.filter(y=>y.id!==f.id);if(cloud)cloud.fs.deleteDoc(cloud.doc('trips','_fav_'+f.id)).catch(cloudFail);else put(FKEY,JSON.stringify(favs));render()};b.append(x)}
+    box.append(b);
+  });
+}
 function render(){
   const ul=$('list');ul.textContent='';
   const NEWMS=3*3600e3,isNew=it=>!it.done&&it.at&&Date.now()-it.at<NEWMS;
   const rank=it=>it.done?4:isNew(it)?(it.urgent?0:1):it.urgent?2:3;
-  [...items].sort((a,b)=>rank(a)-rank(b)||(b.at||0)-(a.at||0)).forEach(it=>{
+  renderChips();renderFavs();
+  const vis=it=>filt==='all'||(filt==='tob'?isTob(it):filt==='groc'?!isTob(it):it.shop===filt);
+  const sorted=[...items].filter(vis).sort((a,b)=>rank(a)-rank(b)||(b.at||0)-(a.at||0));
+  const groups=filt==='all'?[sorted.filter(it=>!it.done&&!isTob(it)),sorted.filter(it=>!it.done&&isTob(it)),sorted.filter(it=>it.done)]:[sorted.filter(it=>!it.done),[],sorted.filter(it=>it.done)];
+  const heads=['🛒 식품·잡화 · Grocery','🚬 토바코 · Tobacco','✓ 산 것 · Bought'];
+  groups.forEach((g,gi)=>{if(g.length&&heads[gi]&&(gi>0||groups[1].length))ul.append(el('li',{className:'sec',textContent:heads[gi]+' ('+g.length+')'}));g.forEach(it=>{
     const li=el('li',{className:'item'+(it.done?' done':it.urgent?' urgent':isNew(it)?' isnew':'')+(it.id===justAdded?' just':'')}),head=el('div',{className:'head'}),mid=el('div',{className:'mid'});
     const toggle=()=>{open_=open_===it?null:it;render()};
     const pic=el('button',{className:'pic',onclick:()=>{if(it.img)toggle();else{photoFor=it;openCam()}}});
@@ -350,9 +423,10 @@ function render(){
     const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기 · Item name'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;pendName=()=>{it.name=n.value};clearTimeout(saveT);saveT=setTimeout(save,cloud?700:0)};n.onblur=()=>{clearTimeout(saveT);save()};return n};
     if(!it.name||open_===it)mid.append(nameBox());
     else mid.append(el('button',{className:'title',textContent:it.name,onclick:toggle}));
-    const tags=[isNew(it)?'🆕 새로 New':'',it.urgent&&!it.done?'🔴 급함 Urgent':'',isTob(it)?'🚬 담배 Tobacco':'',it.done&&it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음 (added)':''].filter(Boolean).join(' · ');
+    const tags=[isNew(it)?'🆕 새로 New':'',it.urgent&&!it.done?'🔴 급함 Urgent':'',isTob(it)?'🚬 토바코 Tobacco':'',it.done&&it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음 (added)':''].filter(Boolean).join(' · ');
     if(tags)mid.append(el('small',{textContent:tags}));
-    if(it.done)mid.append(el('small',{textContent:[it.by,it.store,it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}));
+    if(it.shop&&!it.done)mid.append(el('small',{textContent:'🏪 '+it.shop+'에서 사기 · Buy at '+it.shop}));
+    if(it.done)mid.append(el('small',{textContent:[it.by,it.store,it.price?'$'+it.price:'',it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}));
     const buy=el('button',{className:'buy',textContent:it.done?'✓ 샀음 · Bought':'샀어요 · Bought it',onclick:()=>{
       it.done=!it.done;it.by=it.done?get('order-me'):'';it.boughtAt=it.done?Date.now():0;if(!it.done)it.store='';
       say(it.done&&!it.by?'위에 내 이름을 적으면 누가 샀는지 남아요. (Type your name at the top.)':'');save();render()}});
@@ -365,19 +439,23 @@ function render(){
     mid.append(buy);
     head.append(pic,mid);li.append(head);
     if(it.done&&!it.store)li.append(el('p',{textContent:'어디서 샀어요? · Where did you buy it?'}),shopRow(it));
+    if(it.done){const pr=el('input',{type:'text',inputMode:'decimal',className:'price',placeholder:'가격 $ · Price (선택)',value:it.price||''});pr.setAttribute('aria-label','산 가격 · Price');pr.onchange=()=>{it.price=pr.value.replace(/[^0-9.]/g,'');save();render()};const r=el('div',{className:'row'});r.append(el('span',{textContent:'💵 얼마였어요? · Price'}),pr);li.append(r)}
     if(open_===it){
       const btn=(label,fn,cls)=>el('button',{className:'s '+(cls||''),textContent:label,onclick:fn});
       const row=el('div',{className:'row'});
       row.append(btn(it.urgent?'급함 해제 · Not urgent':'🔴 급함 Urgent',()=>{it.urgent=!it.urgent;save();render()}),
-        btn(isTob(it)?'담배 아님 · Not tobacco':'🚬 담배 Tobacco',()=>{it.tob=!isTob(it);save();render()}),
+        btn(isTob(it)?'🛒 식품·잡화로 · Grocery':'🚬 토바코로 · Tobacco',()=>{it.tob=!isTob(it);save();render()}),
         btn('📷 다시 찍기 · Retake',()=>{photoFor=it;openCam()}),
+        isOwner?btn(isFav(it)?'☆ 자주 사는 것에서 빼기 · Unfavorite':'⭐ 자주 사는 것에 추가 · Favorite',()=>toggleFav(it)):'',
         isOwner?btn('삭제 Delete',()=>{items.splice(items.indexOf(it),1);open_=null;save();render()},'del'):'',
         btn('완료 Done',()=>{clearTimeout(saveT);save();open_=null;render()}));
       li.append(row);
+      if(!it.done)li.append(el('p',{textContent:'🏪 어디서 살 거예요? · Buy at'}),shopRow(it,'shop'));
       if(it.done&&it.store)li.append(shopRow(it));
     }
     ul.append(li);
-  });
+  });});
+  if(items.length&&!sorted.length)ul.append(el('li',{className:'sec',textContent:'이 칸에는 살 것이 없어요. · Nothing here.'}));
   $('empty').hidden=items.length>0;
   const left=items.filter(it=>!it.done).length;
   $('count_left').textContent=left?'살 것 '+left+'개 · '+left+' to buy':items.length?'다 샀어요 · All bought 🎉':'살 것 없음 · Nothing to buy';
@@ -429,7 +507,7 @@ $('snap').onclick=()=>{
   buzz(false);scrollTo(0,0);
   clearTimeout(justT);justT=setTimeout(()=>{justAdded=null;renderSafe()},6000);
 };
-let justAdded=null,justT=0;
+
 $('close').onclick=()=>{photoFor=null;target=null;stopCam()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam()});
 $('addname').onclick=()=>{
@@ -463,7 +541,7 @@ dbp.catch(()=>{});
 const done_=tx=>new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=tx.onabort=()=>no(tx.error)});
 async function putReceipt(at){
   if(cloud){
-    const r=rec(at),{fs}=cloud,w=[],t={at:Number(at),total:r.total||'',vendor:r.vendor||''},j=stable(t);
+    const r=rec(at),{fs}=cloud,w=[],t={at:Number(at),total:r.total||'',vendor:r.vendor||'',ordered:r.ordered||''},j=stable(t);
     if(synced.trips.get(String(at))!==j){synced.trips.set(String(at),j);w.push(fs.setDoc(cloud.doc('trips',at),t))}
     r.photos.forEach((img,n)=>{const id=at+'_'+n;if(!synced.photos.has(id)){synced.photos.add(id);w.push(fs.setDoc(cloud.doc('photos',id),{at:Number(at),n,img}))}});
     await Promise.all(w);return;
@@ -521,11 +599,19 @@ function sureBtn(label,fn){
   return b;
 }
 let openTrip=null,openRec=null;
+const num=v=>parseFloat(String(v||'').replace(/[^0-9.]/g,''))||0;
+function monthSpend(ym){
+  let shop=0,vend=0;const ats=[...new Set(history_.filter(h=>ymd(h.at).slice(0,7)===ym).map(h=>h.at))];
+  ats.forEach(at=>{const hs=history_.filter(h=>h.at===at),r=rec(at);if(hs.some(h=>h.vendor))vend+=num(r.total);else shop+=r.total?num(r.total):hs.reduce((t,h)=>t+num(h.price),0)});
+  return {shop,vend,all:shop+vend};
+}
+const ymLabel=ym=>{const [y,m]=ym.split('-').map(Number);return y+'년 '+m+'월'};
 const hm=t=>new Date(t).toLocaleTimeString('ko-KR',{hour:'numeric',minute:'2-digit'});
 const md=t=>new Date(t).toLocaleDateString('ko-KR',{month:'numeric',day:'numeric',weekday:'short'});
 function tripBox(at){
   const box=el('li',{className:'trip'}),r=rec(at),isV=history_.some(h=>h.at===at&&h.vendor),open=openTrip===at;
-  const head=[(open?'▾ ':'▸ ')+(isV?'🚚 '+(r.vendor||'업체 납품 Vendor'):'🛒')+' '+md(at)+' '+hm(at),r.total?'$'+r.total:'',r.photos.length?'🧾'+r.photos.length:''].filter(Boolean).join(' · ');
+  const dv=isV&&r.total&&r.ordered?Math.round((num(r.total)-num(r.ordered))*100)/100:null;
+  const head=[(open?'▾ ':'▸ ')+(isV?'🚚 '+(r.vendor||'업체 납품 Vendor'):'🛒')+' '+md(at)+' '+hm(at),r.total?'$'+r.total:'',r.photos.length?'🧾'+r.photos.length:'',dv?'⚠️':dv===0?'✅':''].filter(Boolean).join(' · ');
   box.append(el('button',{className:'thead',textContent:head,onclick:()=>{openTrip=open?null:at;renderHist()}}));
   if(!open)return box;
   if(isV){
@@ -539,7 +625,15 @@ function tripBox(at){
   row.append(el('button',{className:'s',textContent:'🧾 영수증 찍기 · Receipt photo',onclick:()=>{target=at;shots=0;$('count').textContent='영수증 전체가 보이게 찍으세요';openCam()}}),
     el('button',{className:'s',textContent:'사진첩에서 · From gallery',onclick:()=>{target=at;$('rfile').click()}}));
   if(isV&&isOwner)row.append(sureBtn('이 납품 기록 삭제 · Delete',async()=>{history_=history_.filter(h=>h.at!==at);saveHist();await dropTrip(at);renderHist()}));
-  box.append(total,row);
+  box.append(total);
+  if(isV){
+    const ord=el('input',{type:'text',inputMode:'decimal',placeholder:'주문한 금액 · Ordered $',value:r.ordered||''});
+    ord.setAttribute('aria-label','주문한 금액 · Ordered amount');
+    ord.onchange=async()=>{rec(at).ordered=ord.value.replace(/[^0-9.]/g,'');try{await putReceipt(at)}catch(e){say('주문 금액을 저장하지 못했어요.')}renderHist()};
+    box.append(ord);
+    if(dv!==null)box.append(el('p',{className:'diff '+(dv?'bad':'ok'),textContent:dv?'⚠️ 차이 $'+Math.abs(dv).toFixed(2)+(dv>0?' 더 나옴 · billed more':' 덜 나옴 · billed less')+' — 영수증을 확인하세요 · Check the receipt':'✅ 주문 금액과 같아요 · Matches the order'}));
+  }
+  box.append(row);
   if(r.note)box.append(el('p',{textContent:r.note}));
   r.photos.forEach((src,n)=>{
     const a=el('a',{href:src,download:'receipt-'+stamp(at)+'-'+(n+1)+'.jpg',className:'rcpt'});
@@ -584,6 +678,8 @@ function renderHist(){
     ul.append(li);
   });
   if(!V.length)ul.append(el('p',{textContent:sel?'이 날은 기록이 없어요. · No records on this day.':'아직 기록이 없어요. · No records yet.'}));
+  const ym=(sel||ymd(Date.now())).slice(0,7),ms=monthSpend(ym);
+  $('msum').textContent='🗓 '+ymLabel(ym)+' 쓴 돈 · Spent: $'+ms.all.toFixed(2)+' (장보기 Shopping $'+ms.shop.toFixed(2)+' · 납품 Vendor $'+ms.vend.toFixed(2)+')';
   renderVend();
 }
 function renderVend(){
@@ -592,6 +688,7 @@ function renderVend(){
   const sum=ats.reduce((t,at)=>t+(parseFloat(String(rec(at).total).replace(/[^0-9.]/g,''))||0),0);
   $('vsum').textContent=ats.length?ats.length+'건 · '+ats.length+' deliveries'+(sum?' · 총액 Total $'+sum.toFixed(2):''):'';
   ats.forEach(at=>ul.append(tripBox(at)));
+  const ym=ymd(Date.now()).slice(0,7);$('vmsum').textContent='🗓 '+ymLabel(ym)+' 납품 · Vendor this month: $'+monthSpend(ym).vend.toFixed(2);
   if(!ats.length)ul.append(el('p',{textContent:'아직 납품 영수증이 없어요. · No vendor receipts yet.'}));
 }
 let selArmed=false;
@@ -633,7 +730,7 @@ const dstr=t=>{const d=new Date(t);return d.getFullYear()+'-'+p2(d.getMonth()+1)
 const tstr=t=>{const d=new Date(t);return p2(d.getHours())+':'+p2(d.getMinutes())};
 const money=v=>{const n=parseFloat(String(v||'').replace(/[^0-9.]/g,''));return isNaN(n)?'':n};
 function exportRows(){
-  return [['날짜 Date','시간 Time','상품 Item','수량 Qty','총액 Total (장보기 1회)','영수증 Receipts','업체 Vendor','산 사람 By','산 가게 Store']].concat(view().map((h,i,H)=>{const first=i===0||H[i-1].at!==h.at,r=rec(h.at);return[dstr(h.boughtAt||h.at),tstr(h.boughtAt||h.at),h.vendor?'(업체 납품 Vendor)':h.name||'(이름 없음)',h.qty,first?money(r.total):'',first?r.photos.length:'',r.vendor||'',h.by||'',h.store||'']}));
+  return [['날짜 Date','시간 Time','상품 Item','수량 Qty','가격 Price','총액 Total (장보기 1회)','주문 금액 Ordered','영수증 Receipts','업체 Vendor','산 사람 By','산 가게 Store','분류 Type']].concat(view().map((h,i,H)=>{const first=i===0||H[i-1].at!==h.at,r=rec(h.at);return[dstr(h.boughtAt||h.at),tstr(h.boughtAt||h.at),h.vendor?'(업체 납품 Vendor)':h.name||'(이름 없음)',h.qty,money(h.price),first?money(r.total):'',first?money(r.ordered):'',first?r.photos.length:'',r.vendor||'',h.by||'',h.store||'',h.vendor?'Vendor':h.tob?'Tobacco':'Grocery']}));
 }
 function saveBlob(blob,name){
   const a=el('a',{href:URL.createObjectURL(blob),download:name});
@@ -653,7 +750,7 @@ $('csv').onclick=async()=>{
     say('엑셀 파일 만드는 중... (Making Excel file)');
     await loadXlsx();
     const ws=XLSX.utils.aoa_to_sheet(rows);
-    ws['!cols']=[{wch:11},{wch:7},{wch:24},{wch:6},{wch:12},{wch:9},{wch:14},{wch:10},{wch:12}];
+    ws['!cols']=[{wch:11},{wch:7},{wch:24},{wch:6},{wch:9},{wch:12},{wch:12},{wch:9},{wch:14},{wch:10},{wch:12},{wch:9}];
     const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'Orders');
     XLSX.writeFile(wb,'order-history-'+($('hday').value||dstr(Date.now()))+'.xlsx');
     say('엑셀 파일을 저장했어요. (Excel saved)');
@@ -662,15 +759,15 @@ $('csv').onclick=async()=>{
 $('pdf').onclick=()=>{
   if(!isOwner)return;
   const V=view(),box=$('print');box.textContent='';
-  box.append(el('h1',{textContent:'가게 발주 기록 · Order records'}),el('p',{textContent:$('hsum').textContent}));
+  box.append(el('h1',{textContent:'가게 발주 기록 · Order records'}),el('p',{textContent:$('hsum').textContent}),el('p',{textContent:$('msum').textContent}));
   const tb=el('table'),hr=el('tr');
-  ['','날짜 Date','상품 Item','수량 Qty','산 사람 By','가게 Store','총액 Total'].forEach(t=>hr.append(el('th',{textContent:t})));
+  ['','날짜 Date','상품 Item','수량 Qty','가격 Price','산 사람 By','가게 Store','총액 Total'].forEach(t=>hr.append(el('th',{textContent:t})));
   tb.append(hr);
   V.forEach((h,i)=>{
     const first=i===0||V[i-1].at!==h.at,r=rec(h.at),tr=el('tr',{className:first?'first':''}),pic=el('td');
     if(h.img)pic.append(el('img',{src:h.img,alt:''}));
     tr.append(pic);
-    [md(h.boughtAt||h.at)+' '+hm(h.boughtAt||h.at),h.vendor?'🚚 '+(r.vendor||'업체 납품 Vendor'):(h.name||'(이름 없음)'),h.vendor?'':h.qty,h.by||'',h.store||'',first&&r.total?'$'+r.total:''].forEach(t=>tr.append(el('td',{textContent:t})));
+    [md(h.boughtAt||h.at)+' '+hm(h.boughtAt||h.at),h.vendor?'🚚 '+(r.vendor||'업체 납품 Vendor'):(h.name||'(이름 없음)'),h.vendor?'':h.qty,h.price?'$'+h.price:'',h.by||'',h.store||'',first&&r.total?'$'+r.total:''].forEach(t=>tr.append(el('td',{textContent:t})));
     tb.append(tr);
   });
   box.append(tb);
@@ -686,7 +783,7 @@ $('clear').onclick=async()=>{
   if(!armed){armed=true;$('clear').textContent='기록으로 옮길까요? 한 번 더 누르세요 · Tap again';setTimeout(()=>{armed=false;$('clear').textContent=label},4000);return}
   armed=false;moving=true;if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();$('clear').textContent=label;
   const done=items.filter(it=>it.done),at=Date.now();
-  const recs=await Promise.all(done.map(async it=>({id:newId(),img:await shrink(it.img),name:it.name,qty:it.qty,at,by:it.by||'',store:it.store||'',boughtAt:it.boughtAt||at})));
+  const recs=await Promise.all(done.map(async it=>({id:newId(),img:await shrink(it.img),name:it.name,qty:it.qty,at,by:it.by||'',store:it.store||'',price:it.price||'',tob:isTob(it),boughtAt:it.boughtAt||at})));
   const before=history_;
   history_=recs.concat(history_);
   if(saveHist()){items=items.filter(it=>!done.includes(it));save();say('산 것을 지난 기록으로 옮겼어요. (Moved to records.)')}
