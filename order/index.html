@@ -137,6 +137,16 @@ li.gm{display:block;padding:8px}
 .g2{display:flex;gap:8px}.g2>*{flex:1;min-width:0}
 .rec{font-size:13px;color:var(--sub);margin-top:4px}
 #print .gm-t td{font-size:12px}
+details.more{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
+details.more summary{min-height:48px;display:flex;align-items:center;justify-content:center;color:var(--sub);font:700 17px system-ui,sans-serif;cursor:pointer;list-style:none}
+details.more summary::-webkit-details-marker{display:none}
+.pair2{display:flex;gap:10px;margin-top:12px}.pair2>*{flex:1;margin-top:0!important}
+#sharebar.slim{display:flex;align-items:center;gap:8px;padding:6px 10px;font-size:15px}
+#sharebar.slim div{flex:1}
+#sharebar.slim button{width:auto;margin:0;min-height:40px;padding:0 12px;font-size:15px}
+#meshow{margin-top:8px;font-size:15px;color:var(--sub);border-color:var(--line)}
+.itemdel{position:absolute;top:6px;right:6px;min-width:40px;min-height:40px;padding:0;font-size:18px}
+li.item{position:relative}
 </style>
 </head>
 <body>
@@ -146,6 +156,7 @@ li.gm{display:block;padding:8px}
 <h1 id="count_left">살 것 없음 · Nothing to buy</h1>
 <div id="sharebar" hidden></div>
 <input type="text" id="me" placeholder="내 이름 · My name (처음 한 번만)" aria-label="내 이름 My name">
+<button class="s" id="meshow" hidden></button>
 <div id="favbox" hidden><h2>⭐ 자주 사는 것 · Favorites <small>(눌러서 담기 · tap to add)</small></h2><div id="favs"></div></div>
 <div class="pair">
 <button class="big" id="shoot"><span>📷</span>사진 찍기<br><small>Take photo</small></button>
@@ -157,8 +168,10 @@ li.gm{display:block;padding:8px}
 <p id="empty">발주할 물품 사진 찍거나 적어주기<br>Take a photo or write down items to order</p>
 <div id="actions" hidden>
 <button class="big" id="clear">✅ 산 것 정리하기 · Move bought to records</button>
+<details class="more" id="bmore"><summary>⋯ 더보기 · More</summary>
 <button class="big plain" id="copy">📋 살 것 복사 · Copy list</button>
 <button class="big plain" id="wipe">🗑 목록 전부 지우기 · Clear all</button>
+</details>
 <textarea id="out" rows="6" readonly hidden></textarea>
 </div>
 </section>
@@ -167,13 +180,15 @@ li.gm{display:block;padding:8px}
 <div class="row" id="dayrow"><button class="s" id="dayprev" aria-label="전날">◀</button><input type="date" id="hday" aria-label="날짜 고르기 · Pick a date"><button class="s" id="daynext" aria-label="다음날">▶</button><button class="s" id="dayall">전체 · All</button></div>
 <p id="hsum"></p>
 <p id="msum"></p>
-<div class="row" id="selrow"><button class="s" id="selmode">☑ 골라서 지우기 · Select to delete</button><button class="s" id="seldel" hidden>선택한 것 지우기</button></div>
+<div class="row" id="selrow"><button class="s" id="seldel" hidden>선택한 것 지우기</button></div>
 <ul id="histlist"></ul>
 <input id="rfile" type="file" accept="image/*" hidden>
-<button class="big plain" id="csv">📊 엑셀로 저장 · Save as Excel</button>
-<button class="big plain" id="pdf">📄 한눈에 보기 PDF · Save as PDF</button>
+<div class="pair2"><button class="big plain" id="csv">📊 엑셀 · Excel</button><button class="big plain" id="pdf">📄 PDF</button></div>
+<details class="more" id="hmore"><summary>⋯ 더보기 · More</summary>
+<button class="big plain" id="selmode">☑ 골라서 지우기 · Select to delete</button>
 <button class="big plain" id="wipehist">🗑 기록 전부 지우기 · Clear all records</button>
-<button class="s" id="gentry" style="margin-top:18px">🔐 제너럴 칸 로그인 · Owner sign-in (General)</button>
+<button class="big plain" id="gentry">🔐 제너럴 칸 로그인 · Owner sign-in (General)</button>
+</details>
 </section>
 <section id="vend" hidden>
 <h1>업체 납품 · Vendor deliveries</h1>
@@ -181,6 +196,7 @@ li.gm{display:block;padding:8px}
 <p id="vsum"></p>
 <p id="vmsum"></p>
 <ul id="vendlist"></ul>
+<div class="pair2" id="vexp"><button class="big plain" id="vxlsx">📊 엑셀 · Excel</button><button class="big plain" id="vpdf">📄 PDF</button></div>
 </section>
 <section id="gen" hidden>
 <h1>🎁 제너럴 · General merchandise</h1>
@@ -189,11 +205,12 @@ li.gm{display:block;padding:8px}
 <div class="chips" id="gchips"></div>
 <ul id="glist"></ul>
 <div id="gactions">
+<div class="pair2"><button class="big plain" id="gxlsx">📊 엑셀 · Excel</button><button class="big plain" id="gpdf">📄 가격표 PDF</button></div>
+<details class="more" id="gmore"><summary>⋯ 추천가 받기 · Recommended prices</summary>
 <button class="big plain" id="greqcopy">📋 추천가 받기 · Copy list for price check</button>
 <textarea id="gpaste" rows="4" placeholder="Claude가 보내 준 추천가 글을 여기에 붙여넣기 · Paste recommended prices here" hidden></textarea>
 <button class="big plain" id="gpastebtn">📥 추천가 붙여넣기 · Paste recommended prices</button>
-<button class="big plain" id="gxlsx">📊 제너럴 표 엑셀 · Excel</button>
-<button class="big plain" id="gpdf">📄 가격표 PDF · Price sheet PDF</button>
+</details>
 </div>
 </section>
 </main>
@@ -355,11 +372,10 @@ function shareBar(){
       el('button',{className:'main',textContent:'함께 쓰기 시작 (내 목록 올리기) · Start sharing',onclick:startShare}));
     return;
   }
-  if(!cloudOnline)b.className='off';
-  if(ownerKnown&&!ownerExists)b.append(el('button',{className:'main',textContent:'👑 이 폰을 사장님 폰으로 정하기 · Make this the owner phone',onclick:claimOwner}));
-  if(isOwner)b.append(el('div',{textContent:'👑 사장님 폰 · Owner phone (저장·지우기 가능)'}));
-  b.append(el('div',{textContent:cloudOnline?'👥 함께 쓰는 중 · 실시간 연결됨 · Shared, live':'📴 인터넷 연결을 기다리는 중 · Waiting for internet, will sync automatically'}),
-    el('button',{textContent:'🔗 직원에게 링크 보내기 · Send link to staff',onclick:sendLink}));
+  if(ownerKnown&&!ownerExists){b.append(el('button',{className:'main',textContent:'👑 이 폰을 사장님 폰으로 정하기 · Make this the owner phone',onclick:claimOwner}))}
+  if(!cloudOnline){b.className='off';b.append(el('div',{textContent:'📴 인터넷 연결을 기다리는 중 · Waiting for internet, will sync automatically'}))}
+  else{b.className='slim';b.append(el('div',{textContent:(isOwner?'👑 ':'')+'👥 실시간 연결됨 · Live'+(isOwner?' · Owner phone':'')}))}
+  b.append(el('button',{textContent:'🔗 링크 보내기 · Send link',onclick:sendLink}));
 }
 let starting=false;
 async function startShare(){
@@ -378,6 +394,10 @@ async function sendLink(){
 }
 $('me').value=get('order-me');
 $('me').oninput=()=>put('order-me',$('me').value.trim());
+const meView=()=>{const n=$('me').value.trim(),f=document.activeElement===$('me');$('me').hidden=!!n&&!f;$('meshow').hidden=!n||f;$('meshow').textContent='👤 '+n+' · 이름 바꾸기 Change'};
+$('me').onblur=meView;$('me').onkeydown=e=>{if(e.key==='Enter')$('me').blur()};
+$('meshow').onclick=()=>{$('meshow').hidden=true;$('me').hidden=false;$('me').focus()};
+meView();
 let shops=['Costco',"Sam's Club",'Walmart','Vendor'];
 try{const saved=JSON.parse(get('order-shops'));if(saved)shops=[...new Set(saved.concat(shops))]}catch(e){}
 function shopRow(it,field='store'){
@@ -467,7 +487,7 @@ function render(){
       q.append(qb('−',()=>{it.qty=Math.max(1,(it.qty||1)-1);save();render()},'하나 빼기 · less'),el('b',{textContent:(it.qty||1)+'개 · qty'}),qb('+',()=>{it.qty=(it.qty||1)+1;save();render()},'하나 더 · more'));
       mid.append(q);
     }
-    if(isOwner){const d=sureBtn('🗑 지우기 · Delete',()=>{items=items.filter(x=>x!==it);if(open_===it)open_=null;save();render();say('지웠어요. (Deleted)')});d.classList.add('itemdel');mid.append(d)}
+    if(isOwner){const d=sureBtn('🗑',()=>{items=items.filter(x=>x!==it);if(open_===it)open_=null;save();render();say('지웠어요. (Deleted)')});d.classList.add('itemdel');d.setAttribute('aria-label','지우기 · Delete');li.append(d)}
     mid.append(buy);
     head.append(pic,mid);li.append(head);
     if(it.done&&!it.store)li.append(el('p',{textContent:'어디서 샀어요? · Where did you buy it?'}),shopRow(it));
@@ -687,7 +707,7 @@ function renderHist(){
   const ul=$('histlist');ul.textContent='';
   const recs=history_.filter(h=>!h.vendor);
   $('csv').hidden=!history_.length||!isOwner;$('pdf').hidden=!history_.length||!isOwner;$('wipehist').hidden=!history_.length||!isOwner;
-  $('selrow').hidden=!isOwner||!recs.length;if(!isOwner&&selMode){selMode=false;picked.clear()}
+  $('selrow').hidden=!isOwner||!recs.length;$('selmode').hidden=!recs.length;$('hmore').hidden=!isOwner;$('csv').parentElement.hidden=!history_.length||!isOwner;if(!isOwner&&selMode){selMode=false;picked.clear()}
   $('selmode').textContent=selMode?'취소 · Cancel':'☑ 골라서 지우기 · Select to delete';
   $('seldel').hidden=!selMode;$('seldel').disabled=!picked.size;
   if(!selArmed)$('seldel').textContent='🗑 선택한 '+picked.size+'개 지우기 · Delete '+picked.size;
@@ -718,6 +738,7 @@ function renderVend(){
   const ul=$('vendlist');ul.textContent='';
   const ats=[...new Set(history_.filter(h=>h.vendor).map(h=>h.at))].sort((a,b)=>b-a);
   const sum=ats.reduce((t,at)=>t+(parseFloat(String(rec(at).total).replace(/[^0-9.]/g,''))||0),0);
+  $('vexp').hidden=!isOwner||!ats.length;
   $('vsum').textContent=ats.length?ats.length+'건 · '+ats.length+' deliveries'+(sum?' · 총액 Total $'+sum.toFixed(2):''):'';
   ats.forEach(at=>ul.append(tripBox(at)));
   const ym=ymd(Date.now()).slice(0,7);$('vmsum').textContent='🗓 '+ymLabel(ym)+' 납품 · Vendor this month: $'+monthSpend(ym).vend.toFixed(2);
@@ -735,7 +756,8 @@ $('seldel').onclick=async()=>{
 };
 const ymd=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
 const ymdLabel=v=>{const [y,m,d]=v.split('-').map(Number);return day(new Date(y,m-1,d).getTime())};
-const view=()=>{const sel=$('hday').value;return sel?history_.filter(h=>ymd(h.boughtAt||h.at)===sel||ymd(h.at)===sel):history_};
+let vendOnly=false;
+const view=()=>{if(vendOnly)return history_.filter(h=>h.vendor);const sel=$('hday').value;return sel?history_.filter(h=>ymd(h.boughtAt||h.at)===sel||ymd(h.at)===sel):history_};
 $('hday').onchange=renderHist;
 $('dayall').onclick=()=>{$('hday').value='';renderHist()};
 const shiftDay=n=>{const v=$('hday').value||ymd(Date.now());const [y,m,d]=v.split('-').map(Number);$('hday').value=ymd(new Date(y,m-1,d+n).getTime());renderHist()};
@@ -794,7 +816,7 @@ function saveGen(){
   try{localStorage.setItem(GKEY,JSON.stringify(gms))}catch(e){say('저장 공간이 부족해요. (Storage full)')}
 }
 function newGen(img){
-  const g={id:newId(),at:Date.now(),name:'',img:img||'',where:'',cost:'',tax:'4.5',qty:1,price:'',rec:'',recKind:'',recNote:'',markdown:''};
+  const g={id:newId(),at:Date.now(),name:'',img:img||'',where:'',cost:'',tax:'4.712',qty:1,price:'',rec:'',recKind:'',recNote:'',markdown:''};
   gms.unshift(g);gOpen=g.id;saveGen();renderGen();scrollTo(0,0);
   say(img?'✅ 사진 올라갔어요 · Photo added — 이름과 원가를 적어 주세요':'이름과 원가를 적어 주세요 · Fill in name and cost');
 }
@@ -974,6 +996,8 @@ $('pdf').onclick=()=>{
   say('인쇄 화면에서 "PDF로 저장"을 고르세요. (Choose Save as PDF)');
   setTimeout(()=>window.print(),100);
 };
+$('vxlsx').onclick=async()=>{vendOnly=true;try{await $('csv').onclick()}finally{vendOnly=false}};
+$('vpdf').onclick=()=>{vendOnly=true;try{$('pdf').onclick();$('print').querySelector('h1').textContent='업체 납품 기록 · Vendor deliveries';const p=$('print').querySelectorAll('p');if(p[0])p[0].textContent=$('vsum').textContent;if(p[1])p[1].textContent=$('vmsum').textContent}finally{vendOnly=false}};
 let armed=false,moving=false;
 $('clear').onclick=async()=>{
   const label='✅ 산 것 정리하기 · Move bought to records';
