@@ -53,7 +53,7 @@ h2{font-size:17px;margin:18px 0 8px}
 body{font-size:19px}
 main{padding-bottom:110px}
 .nav{position:fixed;left:0;right:0;bottom:0;z-index:5;display:flex;background:var(--card);border-top:2px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
-.nav>*{flex:1;margin:0;padding:14px 4px;border:0;border-radius:0;background:transparent;color:var(--sub);font:700 18px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
+.nav>*{flex:1;margin:0;padding:14px 2px;border:0;border-radius:0;background:transparent;color:var(--sub);font:700 15px system-ui,sans-serif;text-align:center;text-decoration:none;cursor:pointer}
 .nav>.on{color:var(--bg);background:var(--main)}
 [hidden]{display:none!important}
 h1{font-size:30px;margin:0 0 4px}
@@ -103,6 +103,11 @@ li.isnew{border:3px solid #2563eb}
 li.just{animation:justpop 1.2s ease-out 2;border:4px solid #16a34a!important;background:#dcfce7}
 @media (prefers-color-scheme:dark){li.just{background:#14532d}}
 @keyframes justpop{0%{transform:scale(.96)}40%{transform:scale(1.02)}100%{transform:scale(1)}}
+li.rec.picked{border-color:#dc2626;background:rgba(220,38,38,.08)}
+.pick{width:28px;height:28px;flex:none;accent-color:#dc2626}
+#seldel{border-color:#dc2626;color:#dc2626}
+#vsum{margin-top:8px;font-weight:700;color:var(--ink)}
+.itemdel{align-self:flex-start;border-color:#dc2626!important;color:#dc2626!important;min-height:40px;font-size:15px}
 </style>
 </head>
 <body>
@@ -130,16 +135,22 @@ li.just{animation:justpop 1.2s ease-out 2;border:4px solid #16a34a!important;bac
 <h1>지난 기록 · Records</h1>
 <div class="row" id="dayrow"><button class="s" id="dayprev" aria-label="전날">◀</button><input type="date" id="hday" aria-label="날짜 고르기 · Pick a date"><button class="s" id="daynext" aria-label="다음날">▶</button><button class="s" id="dayall">전체 · All</button></div>
 <p id="hsum"></p>
-<button class="big plain" id="vendor">🚚 업체 납품 영수증 · Vendor receipt</button>
+<div class="row" id="selrow"><button class="s" id="selmode">☑ 골라서 지우기 · Select to delete</button><button class="s" id="seldel" hidden>선택한 것 지우기</button></div>
 <ul id="histlist"></ul>
 <input id="rfile" type="file" accept="image/*" hidden>
 <button class="big plain" id="csv">📊 엑셀로 저장 · Save as Excel</button>
 <button class="big plain" id="pdf">📄 한눈에 보기 PDF · Save as PDF</button>
 <button class="big plain" id="wipehist">🗑 기록 전부 지우기 · Clear all records</button>
 </section>
+<section id="vend" hidden>
+<h1>업체 납품 · Vendor deliveries</h1>
+<button class="big plain" id="vendor">🚚 납품 영수증 추가 · Add vendor receipt</button>
+<p id="vsum"></p>
+<ul id="vendlist"></ul>
+</section>
 </main>
 <div id="print"></div>
-<nav class="nav"><button id="buytab" class="on">🛒 살 것 · To buy</button><button id="histbtn">📁 기록 · Records</button></nav>
+<nav class="nav"><button id="buytab" class="on">🛒 살 것 · To buy</button><button id="histbtn">📁 기록 · Records</button><button id="vendtab">🚚 납품 · Vendor</button></nav>
 <div id="cam" hidden>
 <video id="video" playsinline autoplay muted></video>
 <div class="bar"><button id="close">끝 Done</button><button id="snap" aria-label="찍기"></button><button id="flip">🔄 Flip</button></div>
@@ -154,7 +165,9 @@ const say=t=>$('msg').textContent=t;
 const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const fixIds=arr=>arr.forEach((x,i)=>{if(!x.id)x.id=newId();if(!x.at)x.at=Date.now()-i});
 fixIds(items);
+let pendName=null;
 function save(){
+  if(pendName){pendName();pendName=null}
   fixIds(items);
   if(cloud){sync('items',items);return}
   try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){say('저장 공간이 부족해요. 닫으면 목록이 사라질 수 있어요. (Phone storage is full.)')}
@@ -189,7 +202,7 @@ function merge(old,docs){
   const byId=new Map(old.map(x=>[x.id,x]));
   return docs.map(d=>{const o=byId.get(d.id);if(!o)return d;for(const k of Object.keys(o))if(!(k in d))delete o[k];return Object.assign(o,d)});
 }
-const busy=()=>{const a=document.activeElement;return !!(a&&a.matches&&a.matches('input,textarea')&&a.closest('#list,#histlist'))};
+const busy=()=>{const a=document.activeElement;return !!(a&&a.matches&&a.matches('input,textarea')&&a.closest('#list,#histlist,#vendlist'))};
 let pend=false;
 function renderSafe(){if(busy()){pend=true;return}pend=false;render();renderHist()}
 document.addEventListener('blur',()=>setTimeout(()=>{if(pend&&!busy())renderSafe()},60),true);
@@ -334,7 +347,7 @@ function render(){
     const toggle=()=>{open_=open_===it?null:it;render()};
     const pic=el('button',{className:'pic',onclick:()=>{if(it.img)toggle();else{photoFor=it;openCam()}}});
     pic.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('span',{textContent:'📷 사진 Photo'}));
-    const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기 · Item name'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;clearTimeout(saveT);saveT=setTimeout(()=>{it.name=n.value;save()},cloud?700:0)};n.onblur=()=>{clearTimeout(saveT);it.name=n.value;save()};return n};
+    const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기 · Item name'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;pendName=()=>{it.name=n.value};clearTimeout(saveT);saveT=setTimeout(save,cloud?700:0)};n.onblur=()=>{clearTimeout(saveT);save()};return n};
     if(!it.name||open_===it)mid.append(nameBox());
     else mid.append(el('button',{className:'title',textContent:it.name,onclick:toggle}));
     const tags=[isNew(it)?'🆕 새로 New':'',it.urgent&&!it.done?'🔴 급함 Urgent':'',isTob(it)?'🚬 담배 Tobacco':'',it.done&&it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음 (added)':''].filter(Boolean).join(' · ');
@@ -348,6 +361,7 @@ function render(){
       q.append(qb('−',()=>{it.qty=Math.max(1,(it.qty||1)-1);save();render()},'하나 빼기 · less'),el('b',{textContent:(it.qty||1)+'개 · qty'}),qb('+',()=>{it.qty=(it.qty||1)+1;save();render()},'하나 더 · more'));
       mid.append(q);
     }
+    if(isOwner){const d=sureBtn('🗑 지우기 · Delete',()=>{items=items.filter(x=>x!==it);if(open_===it)open_=null;save();render();say('지웠어요. (Deleted)')});d.classList.add('itemdel');mid.append(d)}
     mid.append(buy);
     head.append(pic,mid);li.append(head);
     if(it.done&&!it.store)li.append(el('p',{textContent:'어디서 샀어요? · Where did you buy it?'}),shopRow(it));
@@ -358,7 +372,7 @@ function render(){
         btn(isTob(it)?'담배 아님 · Not tobacco':'🚬 담배 Tobacco',()=>{it.tob=!isTob(it);save();render()}),
         btn('📷 다시 찍기 · Retake',()=>{photoFor=it;openCam()}),
         isOwner?btn('삭제 Delete',()=>{items.splice(items.indexOf(it),1);open_=null;save();render()},'del'):'',
-        btn('완료 Done',()=>{open_=null;render()}));
+        btn('완료 Done',()=>{clearTimeout(saveT);save();open_=null;render()}));
       li.append(row);
       if(it.done&&it.store)li.append(shopRow(it));
     }
@@ -542,19 +556,25 @@ $('rfile').onchange=e=>{
   img.onerror=()=>{say('이 사진은 열 수 없어요.');URL.revokeObjectURL(url)};
   img.src=url;
 };
+let selMode=false;const picked=new Set();
 function renderHist(){
   const ul=$('histlist');ul.textContent='';
+  const recs=history_.filter(h=>!h.vendor);
   $('csv').hidden=!history_.length||!isOwner;$('pdf').hidden=!history_.length||!isOwner;$('wipehist').hidden=!history_.length||!isOwner;
-  const V=view(),sel=$('hday').value;
+  $('selrow').hidden=!isOwner||!recs.length;if(!isOwner&&selMode){selMode=false;picked.clear()}
+  $('selmode').textContent=selMode?'취소 · Cancel':'☑ 골라서 지우기 · Select to delete';
+  $('seldel').hidden=!selMode;$('seldel').disabled=!picked.size;
+  if(!selArmed)$('seldel').textContent='🗑 선택한 '+picked.size+'개 지우기 · Delete '+picked.size;
+  const V=view().filter(h=>!h.vendor),sel=$('hday').value;
   const ats=[...new Set(V.map(h=>h.at))],sum=ats.reduce((t,at)=>t+(parseFloat(String(rec(at).total).replace(/[^0-9.]/g,''))||0),0);
-  $('hsum').textContent=(sel?ymdLabel(sel)+' · ':'전체 · All · ')+V.filter(h=>!h.vendor).length+'개 품목 items'+(sum?' · 총액 Total $'+sum.toFixed(2):'');
+  $('hsum').textContent=(sel?ymdLabel(sel)+' · ':'전체 · All · ')+V.length+'개 품목 items'+(sum?' · 총액 Total $'+sum.toFixed(2):'');
   let last='';
   V.forEach(h=>{
     if(h.at!==last){last=h.at;ul.append(tripBox(h.at))}
-    if(h.vendor)return;
-    const open=openRec===h.id,li=el('li',{className:'rec'+(open?' open':'')});
+    const open=!selMode&&openRec===h.id,li=el('li',{className:'rec'+(open?' open':'')+(picked.has(h.id)?' picked':'')});
+    if(selMode){const cb=el('input',{type:'checkbox',checked:picked.has(h.id),className:'pick'});cb.setAttribute('aria-label','고르기 · Select');cb.onchange=()=>{cb.checked?picked.add(h.id):picked.delete(h.id);renderHist()};li.append(cb)}
     li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}));
-    li.append(el('button',{className:'line',textContent:[(h.name||'(이름 없음)')+(h.qty>1?' ×'+h.qty:''),h.by,h.store,hm(h.boughtAt||h.at)].filter(Boolean).join(' · '),onclick:()=>{openRec=open?null:h.id;renderHist()}}));
+    li.append(el('button',{className:'line',textContent:[(h.name||'(이름 없음)')+(h.qty>1?' ×'+h.qty:''),h.by,h.store,hm(h.boughtAt||h.at)].filter(Boolean).join(' · '),onclick:()=>{if(selMode){picked.has(h.id)?picked.delete(h.id):picked.add(h.id)}else openRec=open?null:h.id;renderHist()}}));
     if(open){
       const row=el('div',{className:'row'});
       row.append(el('button',{className:'s',textContent:'다시 담기 · Add again',onclick:()=>{items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요. (Added again)')}}));
@@ -564,7 +584,26 @@ function renderHist(){
     ul.append(li);
   });
   if(!V.length)ul.append(el('p',{textContent:sel?'이 날은 기록이 없어요. · No records on this day.':'아직 기록이 없어요. · No records yet.'}));
+  renderVend();
 }
+function renderVend(){
+  const ul=$('vendlist');ul.textContent='';
+  const ats=[...new Set(history_.filter(h=>h.vendor).map(h=>h.at))].sort((a,b)=>b-a);
+  const sum=ats.reduce((t,at)=>t+(parseFloat(String(rec(at).total).replace(/[^0-9.]/g,''))||0),0);
+  $('vsum').textContent=ats.length?ats.length+'건 · '+ats.length+' deliveries'+(sum?' · 총액 Total $'+sum.toFixed(2):''):'';
+  ats.forEach(at=>ul.append(tripBox(at)));
+  if(!ats.length)ul.append(el('p',{textContent:'아직 납품 영수증이 없어요. · No vendor receipts yet.'}));
+}
+let selArmed=false;
+$('selmode').onclick=()=>{if(!isOwner)return;selMode=!selMode;picked.clear();selArmed=false;renderHist()};
+$('seldel').onclick=async()=>{
+  if(!isOwner||!picked.size)return;
+  if(!selArmed){selArmed=true;$('seldel').textContent=picked.size+'개를 지울까요? 한 번 더 · Tap again';setTimeout(()=>{if(selArmed){selArmed=false;renderHist()}},4000);return}
+  selArmed=false;const n=picked.size,gone=history_.filter(h=>picked.has(h.id));
+  history_=history_.filter(h=>!picked.has(h.id));saveHist();
+  for(const at of new Set(gone.map(h=>h.at)))if(!history_.some(x=>x.at===at))await dropTrip(at);
+  picked.clear();selMode=false;renderHist();say(n+'개 기록을 지웠어요. ('+n+' deleted)');
+};
 const ymd=t=>{const d=new Date(t),p=n=>String(n).padStart(2,'0');return d.getFullYear()+'-'+p(d.getMonth()+1)+'-'+p(d.getDate())};
 const ymdLabel=v=>{const [y,m,d]=v.split('-').map(Number);return day(new Date(y,m-1,d).getTime())};
 const view=()=>{const sel=$('hday').value;return sel?history_.filter(h=>ymd(h.boughtAt||h.at)===sel||ymd(h.at)===sel):history_};
@@ -577,9 +616,15 @@ $('vendor').onclick=()=>{
   history_.unshift({vendor:true,at:Date.now(),name:'',qty:'',img:''});
   if(!saveHist()){history_.shift();say('저장 공간이 부족해요.');return}
   if(navigator.storage&&navigator.storage.persist)navigator.storage.persist();
-  show(true);renderHist();$('histlist').scrollIntoView({behavior:'smooth'});
+  openTrip=history_[0].at;show('vend');renderHist();
 };
-function show(h){$('hist').hidden=!h;$('buy').hidden=h;$('histbtn').className=h?'on':'';$('buytab').className=h?'':'on';say('');scrollTo(0,0)}
+function show(h){
+  const tab=h===true?'hist':h===false?'buy':h;
+  $('buy').hidden=tab!=='buy';$('hist').hidden=tab!=='hist';$('vend').hidden=tab!=='vend';
+  $('buytab').className=tab==='buy'?'on':'';$('histbtn').className=tab==='hist'?'on':'';$('vendtab').className=tab==='vend'?'on':'';
+  say('');scrollTo(0,0);
+}
+$('vendtab').onclick=()=>show('vend');
 $('histbtn').onclick=()=>show(true);
 $('buytab').onclick=()=>show(false);
 if(location.hash==='#hist')show(true);
