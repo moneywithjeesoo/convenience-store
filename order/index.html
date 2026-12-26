@@ -154,6 +154,10 @@ li.item{position:relative}
 .catpick button small{font-weight:600;font-size:14px;color:var(--sub)}
 .catpick button.on{border-color:var(--main);background:rgba(15,118,110,.12);box-shadow:0 0 0 2px var(--main) inset}
 .catpick button.on.tob{border-color:#8a4b14;background:rgba(180,100,30,.15);box-shadow:0 0 0 2px #8a4b14 inset}
+.rprice{white-space:nowrap;font-size:16px;margin-left:6px}.rprice.auto{color:#b45309}
+.rlines{margin-top:8px}.rlines summary{cursor:pointer;color:var(--sub);font-weight:700}
+.rl{font:14px ui-monospace,monospace;padding:3px 0;border-bottom:1px dashed var(--line)}.rl.used{opacity:.45;text-decoration:line-through}
+.rpick{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px;width:100%}.rpick small{width:100%;color:var(--sub)}.rpick button{min-height:38px;font-size:14px;margin:0}.rpick button.on{border-color:var(--main);font-weight:800}
 </style>
 </head>
 <body>
@@ -340,7 +344,7 @@ function listen(){
     renderSafe();
   },relisten));
   subs.push(fs.onSnapshot(fs.query(cloud.col('trips'),fs.orderBy('at','desc'),fs.limit(200)),snap=>{
-    snap.docs.forEach(s=>{if(s.id==='_owner'){evalOwner(s.data());return}if(s.id.startsWith('_'))return;const d=s.data(),r=rec(d.at);r.ordered=d.ordered||'';r.total=d.total||'';r.vendor=d.vendor||'';synced.trips.set(String(d.at),stable(d))});
+    snap.docs.forEach(s=>{if(s.id==='_owner'){evalOwner(s.data());return}if(s.id.startsWith('_'))return;const d=s.data(),r=rec(d.at);r.ordered=d.ordered||'';r.total=d.total||'';r.vendor=d.vendor||'';r.lines=d.lines||[];synced.trips.set(String(d.at),stable(d))});
     renderSafe();
   },relisten));
   subs.push(fs.onSnapshot(fs.query(cloud.col('trips'),fs.where('fav','==',true)),snap=>{
@@ -508,7 +512,6 @@ function render(){
     mid.append(buy);
     head.append(pic,mid);li.append(head);
     if(it.done&&!it.store)li.append(el('p',{textContent:'어디서 샀어요? · Where did you buy it?'}),shopRow(it));
-    if(it.done){const pr=el('input',{type:'text',inputMode:'decimal',className:'price',placeholder:'가격 $ · Price (선택)',value:it.price||''});pr.setAttribute('aria-label','산 가격 · Price');pr.onchange=()=>{it.price=pr.value.replace(/[^0-9.]/g,'');save();render()};const r=el('div',{className:'row'});r.append(el('span',{textContent:'💵 얼마였어요? · Price'}),pr);li.append(r)}
     if(open_===it){
       const btn=(label,fn,cls)=>el('button',{className:'s '+(cls||''),textContent:label,onclick:fn});
       const row=el('div',{className:'row'});
@@ -615,7 +618,7 @@ dbp.catch(()=>{});
 const done_=tx=>new Promise((ok,no)=>{tx.oncomplete=ok;tx.onerror=tx.onabort=()=>no(tx.error)});
 async function putReceipt(at){
   if(cloud){
-    const r=rec(at),{fs}=cloud,w=[],t={at:Number(at),total:r.total||'',vendor:r.vendor||'',ordered:r.ordered||''},j=stable(t);
+    const r=rec(at),{fs}=cloud,w=[],t={at:Number(at),total:r.total||'',vendor:r.vendor||'',ordered:r.ordered||'',lines:r.lines||[]},j=stable(t);
     if(synced.trips.get(String(at))!==j){synced.trips.set(String(at),j);w.push(fs.setDoc(cloud.doc('trips',at),t))}
     r.photos.forEach((img,n)=>{const id=at+'_'+n;if(!synced.photos.has(id)){synced.photos.add(id);w.push(fs.setDoc(cloud.doc('photos',id),{at:Number(at),n,img}))}});
     await Promise.all(w);return;
@@ -634,7 +637,7 @@ async function addReceipt(at,source,w,h){
   rec(at).photos.push(c.toDataURL('image/jpeg',cloud?.7:.75));
   try{await putReceipt(at);say('영수증을 붙였어요.')}catch(e){rec(at).photos.pop();say('영수증을 저장하지 못했어요.');renderHist();return}
   renderHist();
-  if(!rec(at).total)readTotal(at,c.toDataURL('image/jpeg',.9));
+  readTotal(at,c.toDataURL('image/jpeg',.9));
 }
 function findTotal(text){
   let best='';
@@ -647,17 +650,44 @@ function findTotal(text){
 }
 let ocrLib;
 const loadOcr=()=>ocrLib||(ocrLib=new Promise((ok,no)=>{const t=el('script',{src:'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'});t.onload=ok;t.onerror=()=>{ocrLib=null;t.remove();no()};document.head.append(t)}));
+const SKIP=/sub\s*-?\s*total|total|tax|\bchange\b|cash|visa|master|amex|debit|credit|card|balance|saving|discount|coupon|tender|auth|approv|ref\s*#|tel\b|phone|thank|member|points|rewards|ebt|\bdue\b|paid|refund|instant/i;
+function findLines(text){
+  const out=[];
+  for(let line of text.split('\n')){
+    line=line.replace(/\s+/g,' ').trim();
+    const m=line.match(/^(.*?[A-Za-z가-힣]{2}.*?)\s+\$?\s?(-?\d{1,4}\s?[.,]\s?\d{2})(?:\s?[A-Z]{1,2})?$/);
+    if(!m||SKIP.test(m[1]))continue;
+    const name=m[1].replace(/^[\d#*\s-]{3,}/,'').replace(/\s{2,}/g,' ').trim(),p=m[2].replace(/[\s,]/g,'.').replace(/\.(?=.*\.)/g,'');
+    if(name.length<2||parseFloat(p)<=0)continue;
+    out.push({t:name.slice(0,40),p:(+p).toFixed(2)});
+  }
+  return out.slice(0,60);
+}
+const toks=t=>String(t||'').toLowerCase().match(/[a-z0-9]{3,}|[가-힣]{2,}/g)||[];
+function score(a,b){let n=0;const B=toks(b);for(const x of toks(a))if(B.some(y=>y===x||(x.length>=4&&y.length>=4&&(x.startsWith(y.slice(0,4))||y.startsWith(x.slice(0,4))))))n++;return n}
+function matchLines(at){
+  const r=rec(at),hs=history_.filter(h=>h.at===at&&!h.vendor),used=new Set(hs.filter(h=>h.lineIx!=null).map(h=>h.lineIx));let n=0;
+  hs.forEach(h=>{
+    if(h.price||!h.name)return;
+    let best=-1,bs=0;(r.lines||[]).forEach((l,i)=>{if(used.has(i))return;const sc=score(h.name,l.t);if(sc>bs){bs=sc;best=i}});
+    if(best>=0){used.add(best);h.price=r.lines[best].p;h.priceAuto=true;h.lineIx=best;n++}
+  });
+  if(n)saveHist();
+  return n;
+}
 async function readTotal(at,src){
-  rec(at).note='총액 읽는 중... (처음에는 오래 걸려요)';renderHist();
-  let found='';
+  rec(at).note='🧾 영수증 읽는 중... (처음에는 30초쯤 걸려요) · Reading receipt';renderHist();
+  let found='',lines=[];
   try{
     await loadOcr();
     const w=await Tesseract.createWorker('eng');
-    try{found=findTotal((await w.recognize(src)).data.text)}finally{await w.terminate()}
+    try{const t=(await w.recognize(src)).data.text;found=findTotal(t);lines=findLines(t)}finally{await w.terminate()}
   }catch(e){}
   const r=rec(at);
-  if(found&&!r.total){r.total=found;r.note='자동으로 읽은 금액이에요. 영수증과 맞는지 확인하세요.'}
-  else r.note=r.total?'':'총액을 못 읽었어요. 직접 적어 주세요.';
+  if(lines.length){const seen=new Set((r.lines||[]).map(l=>l.t+l.p));r.lines=(r.lines||[]).concat(lines.filter(l=>!seen.has(l.t+l.p))).slice(0,80)}
+  const m=matchLines(at);
+  if(found&&!r.total){r.total=found;r.totalAuto=true}
+  r.note=(lines.length?'🧾 영수증에서 '+lines.length+'줄 읽었어요'+(m?', 물건 '+m+'개에 가격을 넣었어요':'')+'. ~ 표시는 확인해 주세요. · Read '+lines.length+' lines':'가격을 못 읽었어요. 밝은 곳에서 영수증을 펴서 다시 찍거나 직접 적어 주세요. · Could not read')+(found&&r.totalAuto?' · 총액 ~$'+found:'');
   try{await putReceipt(at)}catch(e){}
   renderHist();
 }
@@ -710,6 +740,12 @@ function tripBox(at){
   }
   box.append(row);
   if(r.note)box.append(el('p',{textContent:r.note}));
+  if(r.lines&&r.lines.length){
+    const d=el('details',{className:'rlines'});d.append(el('summary',{textContent:'🧾 영수증에서 읽은 것 '+r.lines.length+'줄 · Lines read'}));
+    const used=new Set(history_.filter(h=>h.at===at&&h.lineIx!=null).map(h=>h.lineIx));
+    r.lines.forEach((l,i)=>d.append(el('div',{className:'rl'+(used.has(i)?' used':''),textContent:l.t+'  $'+l.p})));
+    box.append(d);
+  }
   r.photos.forEach((src,n)=>{
     const a=el('a',{href:src,download:'receipt-'+stamp(at)+'-'+(n+1)+'.jpg',className:'rcpt'});
     a.append(el('img',{src,alt:'영수증 '+(n+1)}),el('span',{textContent:'눌러서 저장 · Save'}));
@@ -744,7 +780,18 @@ function renderHist(){
     if(selMode){const cb=el('input',{type:'checkbox',checked:picked.has(h.id),className:'pick'});cb.setAttribute('aria-label','고르기 · Select');cb.onchange=()=>{cb.checked?picked.add(h.id):picked.delete(h.id);renderHist()};li.append(cb)}
     li.append(h.img?el('img',{src:h.img,alt:h.name||'상품 사진'}):el('div',{className:'noimg',textContent:'✏️'}));
     li.append(el('button',{className:'line',textContent:[(h.name||'(이름 없음)')+(h.qty>1?' ×'+h.qty:''),h.by,h.store,hm(h.boughtAt||h.at)].filter(Boolean).join(' · '),onclick:()=>{if(selMode){picked.has(h.id)?picked.delete(h.id):picked.add(h.id)}else openRec=open?null:h.id;renderHist()}}));
+    if(h.price&&!h.vendor)li.append(el('b',{className:'rprice'+(h.priceAuto?' auto':''),textContent:(h.priceAuto?'~':'')+'$'+h.price}));
     if(open){
+      if(!h.vendor){
+        const pr=el('input',{type:'text',inputMode:'decimal',className:'price',placeholder:'가격 $ · Price',value:h.price||''});pr.setAttribute('aria-label','가격 · Price');
+        pr.onchange=()=>{h.price=pr.value.replace(/[^0-9.]/g,'');delete h.priceAuto;if(!h.price)delete h.lineIx;saveHist();renderHist()};
+        const prow=el('div',{className:'row'});prow.append(pr);
+        if(h.priceAuto)prow.append(el('button',{className:'s',textContent:'✓ 맞아요 · Correct',onclick:()=>{delete h.priceAuto;saveHist();renderHist()}}));
+        li.append(prow);
+        const r=rec(h.at),used=new Set(history_.filter(x=>x.at===h.at&&x.lineIx!=null&&x!==h).map(x=>x.lineIx));
+        const free=(r.lines||[]).map((l,i)=>[l,i]).filter(([l,i])=>!used.has(i));
+        if(free.length){const lr=el('div',{className:'rpick'});lr.append(el('small',{textContent:'영수증 줄 눌러서 가격 넣기 · Tap a receipt line:'}));free.slice(0,12).forEach(([l,i])=>lr.append(el('button',{className:'s'+(h.lineIx===i?' on':''),textContent:l.t+' $'+l.p,onclick:()=>{h.price=l.p;h.lineIx=i;delete h.priceAuto;saveHist();renderHist()}})));li.append(lr)}
+      }
       const row=el('div',{className:'row'});
       row.append(el('button',{className:'s',textContent:'다시 담기 · Add again',onclick:()=>{items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:h.img,name:h.name,qty:h.qty,...(h.tob!=null?{tob:!!h.tob}:{})});save();render();show(false);say('목록에 다시 담았어요. (Added again)')}}));
       if(isOwner)row.append(sureBtn('삭제 · Delete',async()=>{history_=history_.filter(x=>x!==h);saveHist();if(!history_.some(x=>x.at===h.at))await dropTrip(h.at);renderHist();say('기록을 지웠어요. (Deleted)')}));
