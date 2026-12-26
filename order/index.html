@@ -148,6 +148,11 @@ details.more summary::-webkit-details-marker{display:none}
 .itemdel{position:absolute;top:6px;right:6px;min-width:40px;min-height:40px;padding:0;font-size:18px}
 li.item{position:relative}
 .catsw{margin-left:auto;min-height:40px;padding:0 10px;font-size:14px}
+.catpick{display:flex;gap:10px;margin-top:12px}
+.catpick button{flex:1;min-height:60px;border-radius:14px;border:2px solid var(--line);background:var(--card);color:var(--ink);font:800 19px system-ui,sans-serif;line-height:1.15;margin:0}
+.catpick button small{font-weight:600;font-size:14px;color:var(--sub)}
+.catpick button.on{border-color:var(--main);background:rgba(15,118,110,.12);box-shadow:0 0 0 2px var(--main) inset}
+.catpick button.on.tob{border-color:#8a4b14;background:rgba(180,100,30,.15);box-shadow:0 0 0 2px #8a4b14 inset}
 </style>
 </head>
 <body>
@@ -159,6 +164,7 @@ li.item{position:relative}
 <input type="text" id="me" placeholder="내 이름 · My name (처음 한 번만)" aria-label="내 이름 My name">
 <button class="s" id="meshow" hidden></button>
 <div id="favbox" hidden><h2>⭐ 자주 사는 것 · Favorites <small>(눌러서 담기 · tap to add)</small></h2><div id="favs"></div></div>
+<div class="catpick" id="catpick"><button id="cat_groc">🛒 식품·잡화<br><small>Grocery</small></button><button id="cat_tob">🚬 토바코<br><small>Tobacco</small></button></div>
 <div class="pair">
 <button class="big" id="shoot"><span>📷</span>사진 찍기<br><small>Take photo</small></button>
 <button class="big plain" id="addname"><span>✏️</span>글로 적기<br><small>Write it</small></button>
@@ -414,7 +420,10 @@ const when=t=>new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',
 let open_=null,photoFor=null;
 const isTob=it=>it.tob??/담배|베이프|전자담배|시가|vape|juul|elf ?bar|geek ?bar|vuse|njoy|cigar|marlboro|newport|camel|말보로/i.test(it.name||'');
 let filt='all',justAdded=null,justT=0;
-const fromView=o=>{if(filt==='tob')o.tob=true;else if(filt==='groc')o.tob=false;else if(filt!=='all')o.shop=filt;return o};
+let catSel=localStorage.getItem('order-cat')==='tob'?'tob':'groc';
+const fromView=o=>{const c=filt==='tob'||filt==='groc'?filt:catSel;if(c==='tob')o.tob=true;else if(filt==='groc')o.tob=false;if(filt!=='all'&&filt!=='tob'&&filt!=='groc')o.shop=filt;return o};
+function setCat(c){catSel=c;try{localStorage.setItem('order-cat',c)}catch(e){}if(filt==='tob'||filt==='groc')filt=c;paintCat()}
+function paintCat(){const c=filt==='tob'||filt==='groc'?filt:catSel;$('cat_groc').className=c==='groc'?'on':'';$('cat_tob').className=c==='tob'?'on tob':'';$('shoot').querySelector('small').textContent=(c==='tob'?'→ 🚬 토바코 · ':'→ 🛒 식품·잡화 · ')+'Take photo'}
 function renderChips(){
   const box=$('chips');box.textContent='';
   if(!items.length){box.hidden=true;return}box.hidden=false;
@@ -422,7 +431,7 @@ function renderChips(){
   const list=[['all','📋 전체']].concat([...new Set(shops.filter(n=>used.includes(n)).concat(used))].map(n=>[n,'🏪 '+n]));
   list.splice(1,0,['groc','🛒 식품·잡화'],['tob','🚬 토바코']);
   if(!list.some(c=>c[0]===filt))filt='all';
-  list.forEach(([k,t])=>{const n=items.filter(it=>!it.done&&(k==='all'||(k==='tob'?isTob(it):k==='groc'?!isTob(it):it.shop===k))).length;box.append(el('button',{className:filt===k?'on':'',textContent:t+' '+n,onclick:()=>{filt=k;render()}}))});
+  list.forEach(([k,t])=>{const n=items.filter(it=>!it.done&&(k==='all'||(k==='tob'?isTob(it):k==='groc'?!isTob(it):it.shop===k))).length;box.append(el('button',{className:filt===k?'on':'',textContent:t+' '+n,onclick:()=>{filt=k;if(k==='tob'||k==='groc')setCat(k);render()}}))});
 }
 const FKEY='order-favs';
 let favs=[];try{favs=JSON.parse(get(FKEY))||[]}catch(e){}
@@ -460,7 +469,9 @@ function renderFavs(){
     box.append(b);
   });
 }
+$('cat_groc').onclick=()=>{filt='groc';setCat('groc');render()};$('cat_tob').onclick=()=>{filt='tob';setCat('tob');render()};
 function render(){
+  paintCat();
   const ul=$('list');ul.textContent='';
   const NEWMS=3*3600e3,isNew=it=>!it.done&&it.at&&Date.now()-it.at<NEWMS;
   const rank=it=>it.done?4:isNew(it)?(it.urgent?0:1):it.urgent?2:3;
