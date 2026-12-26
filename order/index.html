@@ -99,6 +99,7 @@ li.rec .row{width:100%;margin-top:4px}
 .qrow{display:flex;align-items:center;gap:10px;margin:4px 0}
 .qrow b{min-width:80px;text-align:center;font-size:19px}
 .qrow button{min-width:52px;font-size:22px}
+li.isnew{border:3px solid #2563eb}
 </style>
 </head>
 <body>
@@ -323,16 +324,17 @@ let open_=null,photoFor=null;
 const isTob=it=>it.tob??/담배|marlboro|newport|camel|말보로/i.test(it.name);
 function render(){
   const ul=$('list');ul.textContent='';
-  const rank=it=>it.done?2:it.urgent?0:1;
-  [...items].sort((a,b)=>rank(a)-rank(b)).forEach(it=>{
-    const li=el('li',{className:'item'+(it.done?' done':it.urgent?' urgent':'')}),head=el('div',{className:'head'}),mid=el('div',{className:'mid'});
+  const NEWMS=3*3600e3,isNew=it=>!it.done&&it.at&&Date.now()-it.at<NEWMS;
+  const rank=it=>it.done?4:isNew(it)?(it.urgent?0:1):it.urgent?2:3;
+  [...items].sort((a,b)=>rank(a)-rank(b)||(b.at||0)-(a.at||0)).forEach(it=>{
+    const li=el('li',{className:'item'+(it.done?' done':it.urgent?' urgent':isNew(it)?' isnew':'')}),head=el('div',{className:'head'}),mid=el('div',{className:'mid'});
     const toggle=()=>{open_=open_===it?null:it;render()};
     const pic=el('button',{className:'pic',onclick:()=>{if(it.img)toggle();else{photoFor=it;openCam()}}});
     pic.append(it.img?el('img',{src:it.img,alt:it.name||'상품 사진'}):el('span',{textContent:'📷 사진 Photo'}));
     const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기 · Item name'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;clearTimeout(saveT);saveT=setTimeout(()=>{it.name=n.value;save()},cloud?700:0)};n.onblur=()=>{clearTimeout(saveT);it.name=n.value;save()};return n};
     if(!it.name||open_===it)mid.append(nameBox());
     else mid.append(el('button',{className:'title',textContent:it.name,onclick:toggle}));
-    const tags=[it.urgent&&!it.done?'🔴 급함 Urgent':'',isTob(it)?'🚬 담배 Tobacco':'',it.done&&it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음 (added)':''].filter(Boolean).join(' · ');
+    const tags=[isNew(it)?'🆕 새로 New':'',it.urgent&&!it.done?'🔴 급함 Urgent':'',isTob(it)?'🚬 담배 Tobacco':'',it.done&&it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음 (added)':''].filter(Boolean).join(' · ');
     if(tags)mid.append(el('small',{textContent:tags}));
     if(it.done)mid.append(el('small',{textContent:[it.by,it.store,it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}));
     const buy=el('button',{className:'buy',textContent:it.done?'✓ 샀음 · Bought':'샀어요 · Bought it',onclick:()=>{
