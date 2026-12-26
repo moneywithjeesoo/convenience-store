@@ -13,5 +13,12 @@ service cloud.firestore {
             || (request.resource.data.img is string
                 && request.resource.data.img.size() < 950000));
     }
+    // 제너럴(원가·마진): 구글로 로그인한 사장님 계정만. (나중에 켤 때 이메일을 넣어요)
+    match /private/{store}/gm/{id} {
+      allow read, write: if store.size() >= 24
+        && request.auth != null
+        && request.auth.token.email_verified == true
+        && request.auth.token.email in ['OWNER_EMAIL_1', 'OWNER_EMAIL_2'];
+    }
   }
 }
