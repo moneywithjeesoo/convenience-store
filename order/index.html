@@ -147,6 +147,7 @@ details.more summary::-webkit-details-marker{display:none}
 #meshow{margin-top:8px;font-size:15px;color:var(--sub);border-color:var(--line)}
 .itemdel{position:absolute;top:6px;right:6px;min-width:40px;min-height:40px;padding:0;font-size:18px}
 li.item{position:relative}
+.catsw{margin-left:auto;min-height:40px;padding:0 10px;font-size:14px}
 </style>
 </head>
 <body>
@@ -413,6 +414,7 @@ const when=t=>new Date(t).toLocaleString('ko-KR',{month:'numeric',day:'numeric',
 let open_=null,photoFor=null;
 const isTob=it=>it.tob??/담배|베이프|전자담배|시가|vape|juul|elf ?bar|geek ?bar|vuse|njoy|cigar|marlboro|newport|camel|말보로/i.test(it.name||'');
 let filt='all',justAdded=null,justT=0;
+const fromView=o=>{if(filt==='tob')o.tob=true;else if(filt==='groc')o.tob=false;else if(filt!=='all')o.shop=filt;return o};
 function renderChips(){
   const box=$('chips');box.textContent='';
   if(!items.length){box.hidden=true;return}box.hidden=false;
@@ -485,6 +487,7 @@ function render(){
     if(!it.done){
       const q=el('div',{className:'qrow'}),qb=(t,f,lab)=>{const b=el('button',{className:'s',textContent:t,onclick:f});b.setAttribute('aria-label',lab);return b};
       q.append(qb('−',()=>{it.qty=Math.max(1,(it.qty||1)-1);save();render()},'하나 빼기 · less'),el('b',{textContent:(it.qty||1)+'개 · qty'}),qb('+',()=>{it.qty=(it.qty||1)+1;save();render()},'하나 더 · more'));
+      if(isOwner)q.append(el('button',{className:'s catsw',textContent:isTob(it)?'🛒로 옮기기':'🚬로 옮기기',title:isTob(it)?'식품·잡화로 · To Grocery':'토바코로 · To Tobacco',onclick:e=>{e.stopPropagation();it.tob=!isTob(it);save();render();say(isTob(it)?'🚬 토바코로 옮겼어요 · Moved to Tobacco':'🛒 식품·잡화로 옮겼어요 · Moved to Grocery')}}));
       mid.append(q);
     }
     if(isOwner){const d=sureBtn('🗑',()=>{items=items.filter(x=>x!==it);if(open_===it)open_=null;save();render();say('지웠어요. (Deleted)')});d.classList.add('itemdel');d.setAttribute('aria-label','지우기 · Delete');li.append(d)}
@@ -518,7 +521,7 @@ function addPhoto(source,w,h,to){
   const k=Math.min(1,400/Math.max(w,h));
   const c=el('canvas',{width:w*k,height:h*k});
   c.getContext('2d').drawImage(source,0,0,c.width,c.height);
-  if(to)to.img=c.toDataURL('image/jpeg',.7);else items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:c.toDataURL('image/jpeg',.7),name:'',qty:1});
+  if(to)to.img=c.toDataURL('image/jpeg',.7);else items.unshift(fromView({id:newId(),at:Date.now(),addedBy:get('order-me'),img:c.toDataURL('image/jpeg',.7),name:'',qty:1}));
   say(to?'사진을 넣었어요. (Photo added)':'추가했어요. (Added)');save();render();
 }
 $('file').onchange=e=>{
@@ -563,7 +566,7 @@ $('snap').onclick=()=>{
 $('close').onclick=()=>{photoFor=null;target=null;stopCam()};
 document.addEventListener('visibilitychange',()=>{if(document.hidden)stopCam()});
 $('addname').onclick=()=>{
-  open_={id:newId(),at:Date.now(),addedBy:get('order-me'),img:'',name:'',qty:1};items.unshift(open_);
+  open_=fromView({id:newId(),at:Date.now(),addedBy:get('order-me'),img:'',name:'',qty:1});items.unshift(open_);
   say('이름을 적어 주세요. (Type the item name.)');save();render();
   $('list').querySelector('input[type=text]').focus();
 };
@@ -723,7 +726,7 @@ function renderHist(){
     li.append(el('button',{className:'line',textContent:[(h.name||'(이름 없음)')+(h.qty>1?' ×'+h.qty:''),h.by,h.store,hm(h.boughtAt||h.at)].filter(Boolean).join(' · '),onclick:()=>{if(selMode){picked.has(h.id)?picked.delete(h.id):picked.add(h.id)}else openRec=open?null:h.id;renderHist()}}));
     if(open){
       const row=el('div',{className:'row'});
-      row.append(el('button',{className:'s',textContent:'다시 담기 · Add again',onclick:()=>{items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:h.img,name:h.name,qty:h.qty});save();render();show(false);say('목록에 다시 담았어요. (Added again)')}}));
+      row.append(el('button',{className:'s',textContent:'다시 담기 · Add again',onclick:()=>{items.unshift({id:newId(),at:Date.now(),addedBy:get('order-me'),img:h.img,name:h.name,qty:h.qty,...(h.tob!=null?{tob:!!h.tob}:{})});save();render();show(false);say('목록에 다시 담았어요. (Added again)')}}));
       if(isOwner)row.append(sureBtn('삭제 · Delete',async()=>{history_=history_.filter(x=>x!==h);saveHist();if(!history_.some(x=>x.at===h.at))await dropTrip(h.at);renderHist();say('기록을 지웠어요. (Deleted)')}));
       li.append(row);
     }
