@@ -96,6 +96,9 @@ li.rec .row{width:100%;margin-top:4px}
   #print tr.first td{border-top:2px solid #333}
   #print img{width:36px;height:36px;object-fit:cover;border-radius:4px}
 }
+.qrow{display:flex;align-items:center;gap:10px;margin:4px 0}
+.qrow b{min-width:80px;text-align:center;font-size:19px}
+.qrow button{min-width:52px;font-size:22px}
 </style>
 </head>
 <body>
@@ -329,21 +332,24 @@ function render(){
     const nameBox=()=>{const n=el('input',{type:'text',value:it.name,placeholder:'이름 적기 · Item name'});n.setAttribute('aria-label','상품 이름');n.oninput=()=>{it.name=n.value;clearTimeout(saveT);saveT=setTimeout(()=>{it.name=n.value;save()},cloud?700:0)};n.onblur=()=>{clearTimeout(saveT);it.name=n.value;save()};return n};
     if(!it.name||open_===it)mid.append(nameBox());
     else mid.append(el('button',{className:'title',textContent:it.name,onclick:toggle}));
-    const tags=[it.urgent&&!it.done?'🔴 급함 Urgent':'',isTob(it)?'🚬 담배 Tobacco':'',it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음 (added)':''].filter(Boolean).join(' · ');
+    const tags=[it.urgent&&!it.done?'🔴 급함 Urgent':'',isTob(it)?'🚬 담배 Tobacco':'',it.done&&it.qty>1?it.qty+'개':'',cloud&&it.addedBy&&!it.done?it.addedBy+' 적음 (added)':''].filter(Boolean).join(' · ');
     if(tags)mid.append(el('small',{textContent:tags}));
     if(it.done)mid.append(el('small',{textContent:[it.by,it.store,it.boughtAt?when(it.boughtAt):''].filter(Boolean).join(' · ')}));
     const buy=el('button',{className:'buy',textContent:it.done?'✓ 샀음 · Bought':'샀어요 · Bought it',onclick:()=>{
       it.done=!it.done;it.by=it.done?get('order-me'):'';it.boughtAt=it.done?Date.now():0;if(!it.done)it.store='';
       say(it.done&&!it.by?'위에 내 이름을 적으면 누가 샀는지 남아요. (Type your name at the top.)':'');save();render()}});
+    if(!it.done){
+      const q=el('div',{className:'qrow'}),qb=(t,f,lab)=>{const b=el('button',{className:'s',textContent:t,onclick:f});b.setAttribute('aria-label',lab);return b};
+      q.append(qb('−',()=>{it.qty=Math.max(1,(it.qty||1)-1);save();render()},'하나 빼기 · less'),el('b',{textContent:(it.qty||1)+'개 · qty'}),qb('+',()=>{it.qty=(it.qty||1)+1;save();render()},'하나 더 · more'));
+      mid.append(q);
+    }
     mid.append(buy);
     head.append(pic,mid);li.append(head);
     if(it.done&&!it.store)li.append(el('p',{textContent:'어디서 샀어요? · Where did you buy it?'}),shopRow(it));
     if(open_===it){
       const btn=(label,fn,cls)=>el('button',{className:'s '+(cls||''),textContent:label,onclick:fn});
       const row=el('div',{className:'row'});
-      row.append(btn('−',()=>{it.qty=Math.max(1,it.qty-1);save();render()}),el('b',{textContent:it.qty+'개'}),
-        btn('+',()=>{it.qty++;save();render()}),
-        btn(it.urgent?'급함 해제 · Not urgent':'🔴 급함 Urgent',()=>{it.urgent=!it.urgent;save();render()}),
+      row.append(btn(it.urgent?'급함 해제 · Not urgent':'🔴 급함 Urgent',()=>{it.urgent=!it.urgent;save();render()}),
         btn(isTob(it)?'담배 아님 · Not tobacco':'🚬 담배 Tobacco',()=>{it.tob=!isTob(it);save();render()}),
         btn('📷 다시 찍기 · Retake',()=>{photoFor=it;openCam()}),
         isOwner?btn('삭제 Delete',()=>{items.splice(items.indexOf(it),1);open_=null;save();render()},'del'):'',
